@@ -165,3 +165,9 @@ NEXT ACTION: Initialize git and verify CP0 files.
 - [ ] Live-test a general analysis task end-to-end ("go through match_results.csv and tell me the top scoring team")
 - [ ] Make general (non-fast-path) tasks more reliable without dedicated handlers — e.g. Pong was solved with a dedicated autoplay; a general "play a game in the browser" should ideally work through planning + GUI/browser tools
 
+## GitHub publishing
+- README setup/publishing guide committed as `e6970ab`; local branch renamed to `main` and `origin` points to `https://github.com/NamVai/DaiL-Hackathon-Computer-use-agent.git`.
+- Push blocked: `git push -u origin main`
+- Output: `remote: Invalid username or token. Password authentication is not supported for Git operations.` / `fatal: Authentication failed for 'https://github.com/NamVai/DaiL-Hackathon-Computer-use-agent.git/'`
+- Next debugging step: authenticate this machine with GitHub using `gh auth login` (or repair Git Credential Manager credentials), then retry `git push -u origin main`.
+
