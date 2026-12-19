@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+websockets
+openai
+pydantic
+pydantic-settings
+python-dotenv
+pillow
+pypdf
+playwright
+httpx
+pytest
