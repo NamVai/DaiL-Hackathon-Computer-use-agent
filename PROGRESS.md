@@ -24,4 +24,14 @@
 - Live smoke test: blocked by unavailable local endpoint (`host.docker.internal:11434/v1`, request timed out). Recorded as an environment limitation, not a code failure.
 - NEXT ACTION: Implement CP3 sandbox, browser, sensors, safety, and split toolsets.
 
+## CP3 - Sandbox, Browser, Sensors, Safety & Split Toolsets
+- [x] X11 sandbox and structured tool results
+- [x] Visible Playwright browser
+- [x] Deterministic workspace/screenshot sensors
+- [x] STOP/confirmation and destructive command guards
+- [x] Strictly read-only verifier tool definitions and implementations
+- Created/modified: src/sandbox/base.py, src/sandbox/local_x11.py, src/browser.py, src/sensors.py, src/safety.py, src/tools.py
+- Verification: `python -m py_compile src/sandbox/base.py src/sandbox/local_x11.py src/browser.py src/sensors.py src/safety.py src/tools.py` passed
+- NEXT ACTION: Implement CP4 agent roles, memory, orchestrator, and CLI.
+
 NEXT ACTION: Initialize git and verify CP0 files.
