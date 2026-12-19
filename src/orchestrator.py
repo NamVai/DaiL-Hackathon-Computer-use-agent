@@ -61,8 +61,8 @@ def _fast_open_app(task: str) -> str | None:
 
 
 _STRIP_PREFIX_RE = re.compile(
-    r"^(?:and|then|please|now|ok|okay|so|what(?:'s| is)|can you|could you|calculate|compute|eval|type|enter|"
-    r"work\s*out|figure\s*out|solve)\b[\s,:]*",
+    r"^(?:and|then|please|now|ok|okay|so|do|what(?:'s| is)|can you|could you|calculate|compute|eval|type|enter|"
+    r"work\s*out|figure\s*out|solve|evaluate)\b[\s,:]*",
     re.IGNORECASE,
 )
 _EXPR_BODY_RE = re.compile(r"^[-+*/()0-9.\s]+$")
@@ -158,7 +158,7 @@ def _fast_open_site(task: str) -> str | None:
 
 _OPEN_TYPE_RE = re.compile(
     r"^\s*(?:please\s+)?(?:open|launch|start)\s+(?:the\s+|a\s+)?(?P<app>calculator|galculator|calc)\b"
-    r"[\s,]*(?:and|then)?[\s,]*(?:type|enter|put|input|write|calculate|compute)?\s*(?P<expr>.+?)\s*[.!]?\s*$",
+    r"[\s,]*(?:and|then)?[\s,]*(?:type|enter|put|input|write|calculate|compute|do|work\s+out|solve|evaluate)?\s*(?P<expr>.+?)\s*[.!]?\s*$",
     re.IGNORECASE,
 )
 

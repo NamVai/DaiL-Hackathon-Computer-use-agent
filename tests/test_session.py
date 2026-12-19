@@ -28,6 +28,7 @@ def test_parse_arithmetic_symbols_and_work_out():
 def test_fast_open_and_type_work_out():
     from src.orchestrator import _fast_open_and_type
     assert _fast_open_and_type("Open the calculator and work out 17 × 23.") == ("calculator", "17 * 23")
+    assert _fast_open_and_type("open calculator do 10+10+10+4/5-5/5") == ("calculator", "10+10+10+4/5-5/5")
 
 
 def test_fast_open_baidu_and_search_engines():
