@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phantom Agent</title>
+  <link href="https://fonts.googleapis.com/css2?family=Arsenal:wght@400;700&family=Roboto+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <style>
+    :root { --black:#0d0d0d; --red:#d92323; --wine:#732424; --gray:#7b7b7b; --white:#fff; --plain-bg:#111; }
+    * { box-sizing:border-box; }
+    body { margin:0; height:100vh; overflow:hidden; background:var(--black); color:var(--white); font-family:Arsenal,system-ui,sans-serif; }
+    body.plain { --red:#d92323; --wine:#333; }
+    .shell { display:grid; grid-template-columns:60% 40%; height:100vh; }
+    .desktop { background:#111; border-right:8px solid var(--red); min-width:0; }
+    .desktop iframe { width:100%; height:100%; border:0; display:block; }
+    .control { position:relative; min-width:0; background:linear-gradient(135deg,var(--black) 0 82%,var(--wine)); overflow:hidden; }
+    .slash { position:absolute; width:8px; height:130%; left:-34px; top:-15%; background:var(--red); transform:rotate(12deg); }
+    header { height:74px; display:flex; align-items:center; gap:12px; padding:0 20px; border-bottom:4px solid var(--red); position:relative; }
+    h1 { margin:0; font-size:30px; text-transform:uppercase; letter-spacing:2px; transform:skew(-8deg); }
+    h1 .inverted { display:inline-block; transform:rotate(180deg) skew(8deg); color:var(--red); }
+    .controls { margin-left:auto; display:flex; gap:8px; }
+    button { border:0; color:var(--white); font-family:"Roboto Mono",monospace; font-weight:700; cursor:pointer; clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%); padding:10px 14px; background:var(--gray); }
+    button.primary { background:var(--red); }
+    button.stop { background:#b40000; border:2px solid #fff; font-size:18px; min-width:78px; }
+    button:disabled { opacity:.55; cursor:not-allowed; }
+    .strip { display:flex; gap:6px; align-items:center; overflow-x:auto; padding:10px 20px; border-bottom:1px solid var(--gray); min-height:55px; }
+    .step { flex:none; padding:7px 10px; background:#222; clip-path:polygon(7px 0,100% 0,calc(100% - 7px) 100%,0 100%); font:700 12px "Roboto Mono",monospace; border-left:4px solid var(--gray); }
+    .step.active { border-color:#fff; } .step.PASS { border-color:#55a95a; } .step.FAIL { border-color:#ff5555; }
+    .metrics { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; padding:8px 20px; }
+    .metric { background:#191919; padding:7px; text-align:center; font:700 11px "Roboto Mono",monospace; }
+    .metric b { display:block; color:#ffb7b7; font-size:16px; }
+    .main { height:calc(100vh - 205px); display:grid; grid-template-rows:auto 1fr; padding:10px 20px 18px; }
+    .composer { display:grid; grid-template-columns:1fr auto; gap:8px; }
+    input { min-width:0; background:#151515; color:#fff; border:2px solid var(--gray); padding:11px; font:14px "Roboto Mono",monospace; }
+    .log { margin-top:10px; background:#090909; border:1px solid #3a3a3a; overflow-y:auto; padding:10px; font:12px/1.45 "Roboto Mono",monospace; }
+    .line { padding:5px 0; border-bottom:1px solid #1d1d1d; }
+    .role { display:inline-block; min-width:82px; color:#fff; font-weight:700; }
+    .tag-PLANNER .role{color:#78aaff}.tag-EXECUTOR .role{color:#f4c95d}.tag-VERIFIER .role{color:#67d391}.tag-REPLANNER .role{color:#ff7aa2}.tag-SENSOR .role{color:#b6a0ff}.tag-SAFETY .role{color:#ff8f60}
+    .confirm { display:none; position:absolute; left:20px; right:20px; bottom:16px; z-index:4; background:#fff; color:#111; padding:12px; font-weight:700; }
+    .confirm.show { display:flex; gap:8px; align-items:center; }
+    .confirm button { color:#111; background:#ddd; }
+    .confirm .approve { background:#55a95a; color:#fff; }
+    @media(max-width:900px){ .shell{grid-template-columns:55% 45%}.metrics{grid-template-columns:repeat(3,1fr)}}
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <section class="desktop">
+      <iframe id="vnc" title="Virtual desktop" src="http://localhost:6080/vnc.html?autoconnect=true&resize=scale"></iframe>
+    </section>
+    <section class="control">
+      <div class="slash"></div>
+      <header>
+        <h1><span class="inverted">P</span>HANTOM AGENT</h1>
+        <div class="controls">
+          <button id="theme">Theme: P5R</button>
+          <button id="reset">Reset Fixtures</button>
+          <button id="stop" class="stop">STOP</button>
+        </div>
+      </header>
+      <div id="strip" class="strip"></div>
+      <div class="metrics">
+        <div class="metric">STEPS<b id="steps">0</b></div>
+        <div class="metric">REPLANS<b id="replans">0</b></div>
+        <div class="metric">TIME<b id="time">0s</b></div>
+        <div class="metric">TOKENS<b id="tokens">0</b></div>
+        <div class="metric">MODEL<b id="model">-</b></div>
+      </div>
+      <div class="main">
+        <form id="taskForm" class="composer">
+          <input id="task" placeholder="Give the agent a task..." autocomplete="off">
+          <button class="primary" type="submit">EXECUTE</button>
+        </form>
+        <button id="voice" disabled style="position:absolute;right:20px;bottom:72px">VOICE (SOON)</button>
+        <div id="log" class="log"></div>
+      </div>
+      <div id="confirm" class="confirm">
+        <span id="confirmText">Confirmation required</span>
+        <button class="approve" data-answer="approve">Approve</button>
+        <button data-answer="deny">Deny</button>
+      </div>
+    </section>
+  </div>
+  <script>
+    const log = document.getElementById('log');
+    const strip = document.getElementById('strip');
+    document.getElementById('vnc').src = `http://${window.location.hostname}:6080/vnc.html?autoconnect=true&resize=scale`;
+    let start = Date.now();
+    const addLine = (event) => {
+      const line = document.createElement('div');
+      line.className = 'line tag-' + (event.tag || event.role);
+      line.innerHTML = '<span class="role">[' + (event.role || 'SYSTEM') + ']</span> ' +
+        (event.message || '').replace(/[<&]/g, c => c === '<' ? '&lt;' : '&amp;');
+      log.prepend(line);
+      document.getElementById('steps').textContent = event.step || 0;
+      document.getElementById('replans').textContent = event.replan_count || 0;
+      document.getElementById('tokens').textContent = (event.prompt_tokens || 0) + (event.completion_tokens || 0);
+      document.getElementById('model').textContent = event.model || '-';
+      if (event.tag === 'SAFETY') document.getElementById('confirm').classList.add('show');
+    };
+    setInterval(() => document.getElementById('time').textContent = Math.floor((Date.now()-start)/1000)+'s', 1000);
+    const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const socket = new WebSocket(`${wsProtocol}//${window.location.host}/ws`);
+    socket.onmessage = e => addLine(JSON.parse(e.data));
+    socket.onclose = () => setTimeout(() => location.reload(), 1500);
+    document.getElementById('taskForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const task = document.getElementById('task').value.trim();
+      if (!task) return;
+      start = Date.now();
+      strip.innerHTML = '';
+      log.innerHTML = '';
+      await fetch('/api/task', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({task})});
+    });
+    document.getElementById('stop').addEventListener('click', () => fetch('/api/stop', {method:'POST'}));
+    document.getElementById('reset').addEventListener('click', () => fetch('/api/reset-fixtures', {method:'POST'}));
+    document.getElementById('theme').addEventListener('click', e => {
+      document.body.classList.toggle('plain');
+      e.currentTarget.textContent = document.body.classList.contains('plain') ? 'Theme: Plain' : 'Theme: P5R';
+    });
+    document.querySelectorAll('#confirm button').forEach(button => button.addEventListener('click', async e => {
+      await fetch('/api/confirm', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({approved:e.currentTarget.dataset.answer==='approve'})});
+      document.getElementById('confirm').classList.remove('show');
+    }));
+  </script>
+</body>
+</html>

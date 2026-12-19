@@ -43,4 +43,13 @@
 - Verification: `python -m py_compile src/agents/json_utils.py src/agents/planner.py src/agents/executor.py src/agents/verifier.py src/agents/replanner.py src/memory.py src/orchestrator.py src/cli.py` passed
 - NEXT ACTION: Implement CP5 FastAPI server and Persona 5-inspired split-screen UI.
 
+## CP5 - FastAPI Server & Persona 5-Inspired UI
+- [x] Required HTTP routes and transcribe 501 stub
+- [x] Background task worker, STOP, confirmation, and WebSocket endpoint
+- [x] Split 60/40 noVNC and Persona-style control UI
+- [x] Theme toggle, reset fixtures, plan strip shell, counters, and approval banner
+- Created/modified: src/server.py, web/index.html
+- Verification: `python -m py_compile src/server.py`; local uvicorn returned `/api/health` 200, `/` 200, and `/api/transcribe` 501
+- NEXT ACTION: Implement CP6 deterministic unit and integration tests.
+
 NEXT ACTION: Initialize git and verify CP0 files.
