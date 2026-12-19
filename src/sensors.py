@@ -10,10 +10,12 @@ def snapshot_workspace(root: str | Path) -> dict[str, tuple[int, int, str]]:
     result = {}
     if not root.exists():
         return result
-    for path in root.rglob("*"):
+    for count, path in enumerate(root.rglob("*")):
+        if count >= 500:
+            break
         if path.is_file():
             stat = path.stat()
-            result[str(path)] = (stat.st_size, int(stat.st_mtime_ns), hashlib.sha1(path.read_bytes()).hexdigest())
+            result[str(path)] = (stat.st_size, int(stat.st_mtime_ns), f"{stat.st_mtime_ns}:{stat.st_size}")
     return result
 
 

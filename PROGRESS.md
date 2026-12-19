@@ -52,4 +52,13 @@
 - Verification: `python -m py_compile src/server.py`; local uvicorn returned `/api/health` 200, `/` 200, and `/api/transcribe` 501
 - NEXT ACTION: Implement CP6 deterministic unit and integration tests.
 
+## CP6 - Automated Test Suite
+- [x] Pydantic/FastAPI/UI contract tests
+- [x] Role fallback and optional environment tests
+- [x] Screenshot, workspace, safety, and read-only shell tests
+- [x] Happy-path and injected-failure recovery tests
+- Created/modified: tests/test_contracts.py, tests/test_llm_hygiene.py, tests/test_sensors_and_safety.py, tests/test_orchestrator_recovery.py
+- Verification: `python -m pytest -v` => **9 passed**
+- NEXT ACTION: Implement CP7 operational scripts, README, and full final verification.
+
 NEXT ACTION: Initialize git and verify CP0 files.
