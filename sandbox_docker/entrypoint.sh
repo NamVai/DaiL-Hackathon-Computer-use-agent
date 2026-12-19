@@ -21,6 +21,13 @@ done
 
 fluxbox >/tmp/fluxbox.log 2>&1 &
 
+# Seed the desktop (wallpaper, launcher icons, fluxbox menu) then start the
+# desktop shell so the VM looks like a real computer, not a blank root window.
+python3 /app/sandbox_docker/setup_desktop.py || log "desktop seed failed"
+sleep 0.5
+feh --bg-fill /home/agent/.phantom/wallpaper.png >/tmp/feh.log 2>&1 || true
+pcmanfm --desktop >/tmp/pcmanfm.log 2>&1 &
+
 # --- supervision loop: auto-restart a service if it dies ------------------
 supervise() {
   local name="$1"; shift

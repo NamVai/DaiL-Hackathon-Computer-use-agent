@@ -53,11 +53,13 @@ class UsageTracker:
         self.session = _zero()
         self.calls: list[dict] = []
         self.started_at = time.time()
+        self.run_started_at = self.started_at
 
     def reset_run(self) -> None:
         with _lock:
             self.run = _zero()
             self.calls = []
+            self.run_started_at = time.time()
 
     def record_call(
         self,
@@ -108,7 +110,7 @@ class UsageTracker:
             session = dict(self.session)
         run["avg_latency_ms"] = round(run["latency_ms"] / run["calls"], 1) if run["calls"] else 0.0
         session["avg_latency_ms"] = round(session["latency_ms"] / session["calls"], 1) if session["calls"] else 0.0
-        run["elapsed_s"] = round(time.time() - self.started_at, 2)
+        run["elapsed_s"] = round(time.time() - self.run_started_at, 2)
         run["is_local"] = s.is_ollama
         run["usd_to_inr_rate"] = s.usd_to_inr_rate
         with _lock:

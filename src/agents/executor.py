@@ -1,6 +1,6 @@
 from .json_utils import extract_json
 from ..llm import get_client_for_role
-from ..tools import EXECUTOR_TOOLS, run_python_batch
+from ..tools import EXECUTOR_TOOLS, launch_app, run_python_batch
 from ..safety import check_stop, classify_action, request_confirmation, risky_command
 from ..rollback import snapshot_touched_files
 
@@ -48,6 +48,8 @@ class Executor:
             if not approved:
                 return {"ok": False, "error_code": "NEEDS_CONFIRMATION", "summary": "irreversible action blocked pending confirmation", "output": ""}
 
+        if name == "open_app":
+            return launch_app(args.get("app", ""))
         if name == "run_shell":
             command = args.get("command", "")
             if risky_command(command):

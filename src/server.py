@@ -29,6 +29,12 @@ except Exception:  # pragma: no cover - older websockets
         ws_connect = None  # type: ignore
 
 app = FastAPI(title="Computer Use Agent")
+
+_GAMES_DIR = Path(__file__).resolve().parents[1] / "web" / "games"
+if _GAMES_DIR.exists():
+    from fastapi.staticfiles import StaticFiles
+    app.mount("/games", StaticFiles(directory=str(_GAMES_DIR)), name="games")
+
 connections: set[WebSocket] = set()
 worker: Orchestrator | None = None
 worker_thread: threading.Thread | None = None

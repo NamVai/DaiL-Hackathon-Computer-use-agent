@@ -40,9 +40,60 @@ class RoleLLM:
             self.effort = None
         # openai>=3 raises at construction when api_key is empty; use a harmless
         # placeholder so a missing key degrades to a 401 at call time, not a crash.
-        self.client = OpenAI(base_url=base_url, api_key=api_key or "sk-placeholder")
+        self.api_key = api_key or ""
+        self.client = OpenAI(base_url=base_url, api_key=self.api_key or "sk-placeholder")
+        self._fallback_client = None
         self.prompt_tokens = 0
         self.completion_tokens = 0
+
+    def _get_fallback(self):
+        if self._fallback_client is None:
+            s = get_settings()
+            self._fallback_client = OpenAI(
+                base_url=s.fallback_base_url,
+                api_key=s.fallback_api_key or "ollama",
+            )
+        return self._fallback_client
+
+    def _has_primary_key(self) -> bool:
+        return bool(self.api_key) and self.api_key not in ("sk-placeholder", "ollama")
+
+    def _fallback_payload(self, payload: dict) -> dict:
+        fb = dict(payload)
+        fb["model"] = get_settings().fallback_model
+        fb.pop("reasoning_effort", None)
+        fb.pop("extra_body", None)
+        return fb
+
+    def _record(self, response, latency_ms: float, model: str, is_local: bool) -> None:
+        usage = getattr(response, "usage", None)
+        prompt = completion = cached = reasoning = 0
+        if usage:
+            prompt = int(getattr(usage, "prompt_tokens", 0) or 0)
+            completion = int(getattr(usage, "completion_tokens", 0) or 0)
+            self.prompt_tokens += prompt
+            self.completion_tokens += completion
+            ptd = getattr(usage, "prompt_tokens_details", None)
+            if ptd:
+                cached = int(getattr(ptd, "cached_tokens", 0) or 0)
+            if not cached:
+                cached = int(getattr(usage, "prompt_cache_hit_tokens", 0) or 0)
+            ctd = getattr(usage, "completion_tokens_details", None)
+            if ctd:
+                reasoning = int(getattr(ctd, "reasoning_tokens", 0) or 0)
+        try:
+            tracker.record_call(
+                role=self.role,
+                model=model,
+                prompt_tokens=prompt,
+                cached_tokens=cached,
+                completion_tokens=completion,
+                reasoning_tokens=reasoning,
+                latency_ms=latency_ms,
+                is_local=is_local,
+            )
+        except Exception:
+            pass
 
     def supports_vision_detail(self) -> bool:
         return not self.is_ollama
@@ -123,43 +174,26 @@ class RoleLLM:
             reasoning_content=reasoning_content,
             follow_up=follow_up,
         )
+        settings = get_settings()
+        use_fallback = bool(getattr(settings, "fallback_enabled", False)) and not self._has_primary_key()
+        if not use_fallback:
+            try:
+                start = time.monotonic()
+                response = self.client.chat.completions.create(**payload)
+                latency_ms = (time.monotonic() - start) * 1000.0
+                self._record(response, latency_ms, self.model, self.is_ollama)
+                return response
+            except Exception:
+                if not getattr(settings, "fallback_enabled", False):
+                    raise
+                use_fallback = True
+        # Fallback path: local Ollama (no key needed, always $0.00).
+        fb = self._get_fallback()
+        fb_payload = self._fallback_payload(payload)
         start = time.monotonic()
-        response = self.client.chat.completions.create(**payload)
+        response = fb.chat.completions.create(**fb_payload)
         latency_ms = (time.monotonic() - start) * 1000.0
-
-        usage = getattr(response, "usage", None)
-        prompt = 0
-        completion = 0
-        cached = 0
-        reasoning = 0
-        if usage:
-            prompt = int(getattr(usage, "prompt_tokens", 0) or 0)
-            completion = int(getattr(usage, "completion_tokens", 0) or 0)
-            self.prompt_tokens += prompt
-            self.completion_tokens += completion
-            ptd = getattr(usage, "prompt_tokens_details", None)
-            if ptd:
-                cached = int(getattr(ptd, "cached_tokens", 0) or 0)
-            if not cached:
-                # DeepSeek reports prefix-cache hits via prompt_cache_hit_tokens.
-                cached = int(getattr(usage, "prompt_cache_hit_tokens", 0) or 0)
-            ctd = getattr(usage, "completion_tokens_details", None)
-            if ctd:
-                reasoning = int(getattr(ctd, "reasoning_tokens", 0) or 0)
-
-        try:
-            tracker.record_call(
-                role=self.role,
-                model=self.model,
-                prompt_tokens=prompt,
-                cached_tokens=cached,
-                completion_tokens=completion,
-                reasoning_tokens=reasoning,
-                latency_ms=latency_ms,
-                is_local=self.is_ollama,
-            )
-        except Exception:
-            pass  # telemetry must never break a call
+        self._record(response, latency_ms, settings.fallback_model, True)
         return response
 
 

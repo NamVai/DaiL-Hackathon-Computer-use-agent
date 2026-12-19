@@ -1,3 +1,4 @@
+import re
 import time
 import uuid
 from pathlib import Path
@@ -14,13 +15,43 @@ from .sandbox.local_x11 import LocalX11Sandbox
 from .browser import Browser
 from .sensors import snapshot_workspace, compute_sensor_report
 from .skills import ensure_seed_skills
-from .state import AgentState, Event, AgentStatus, StepStatus
+from .state import AgentState, Event, AgentStatus, StepStatus, PlanStep, ToolTier
 from .telemetry import Tracer
 
 MAX_STEPS = 24
 MAX_REPLANS = 3
-MAX_VERIFY_RETRIES_PER_STEP = 2
+MAX_VERIFY_RETRIES_PER_STEP = 1
 MAX_HANDOFFS = 20
+
+_OPEN_RE = re.compile(
+    r"^\s*(?:please\s+)?(?:open|launch|start|run)\s+(?:the\s+|a\s+|my\s+)?(?P<app>[a-z0-9 _.-]+?)"
+    r"(?:\s+(?:app|application|program))?\s*[.!]?\s*$",
+    re.IGNORECASE,
+)
+
+
+_COMPOUND_WORDS = {"and", "then", "calculate", "type", "write", "create", "press", "click", "make", "save", "delete"}
+
+
+def _fast_open_app(task: str) -> str | None:
+    """Return a known app key when the task is a pure single 'open X' intent."""
+    match = _OPEN_RE.match(task or "")
+    if not match:
+        return None
+    candidate = match.group("app").strip().lower()
+    words = candidate.split()
+    if any(word in _COMPOUND_WORDS for word in words) or len(words) > 3:
+        return None
+    try:
+        from .tools import APP_COMMANDS
+    except Exception:
+        return None
+    if candidate in APP_COMMANDS:
+        return candidate
+    for name in APP_COMMANDS:
+        if name in candidate:
+            return name
+    return None
 
 
 class Orchestrator:
@@ -70,6 +101,30 @@ class Orchestrator:
     def run(self, task: str) -> AgentState:
         return self.run_task(task)
 
+    def _run_fast_open(self, app: str) -> AgentState:
+        """Fast-path: launch a known app directly (no LLM round-trips)."""
+        from .tools import launch_app
+        step = PlanStep(id="1", description=f"Open the {app}", verify_criteria=f"{app} is running", tool_tier=ToolTier.gui)
+        self.state.plan = [step]
+        self.emit("PLANNER", "PLAN", "Plan created", {"steps": [step.model_dump()]})
+        step.status = StepStatus.active
+        self.emit("EXECUTOR", "EXECUTOR", f"Opening {app}", {"step_id": "1", "status": "ACTIVE"})
+        result = launch_app(app, wait=0.6)
+        self.state.steps_used = 1
+        if result.get("ok"):
+            step.status = StepStatus.pass_
+            self.state.current_step = 1
+            self.emit("VERIFIER", "VERIFIER", f"Launched {app}: {result.get('output', '')}", {"verdict": "PASS", "step_id": "1", "status": "PASS"})
+            self.state.status = AgentStatus.success
+            self.emit("SYSTEM", "STATUS", "Task SUCCESS", {"status": "SUCCESS"})
+        else:
+            step.status = StepStatus.fail
+            self.state.status = AgentStatus.failure
+            self.emit("VERIFIER", "VERIFIER", result.get("output", "launch failed"), {"verdict": "FAIL", "step_id": "1", "status": "FAIL"})
+            self.emit("SYSTEM", "STATUS", "Task FAILURE", {"status": "FAILURE"})
+        append_lesson(f"Opened {app}")
+        return self.state
+
     def run_task(self, task: str) -> AgentState:
         STOP.clear()
         tracker.reset_run()
@@ -77,6 +132,9 @@ class Orchestrator:
         run_id = uuid.uuid4().hex[:12]
         self.state = AgentState(task=task, run_id=run_id)
         self.tracer = Tracer(run_id)
+        fast_app = _fast_open_app(task)
+        if fast_app is not None:
+            return self._run_fast_open(fast_app)
         self.emit("PLANNER", "PLANNER", "Planning task")
         try:
             check_stop()
@@ -96,11 +154,13 @@ class Orchestrator:
             self.emit("EXECUTOR", "EXECUTOR", f"Executing {step.description}", {"step_id": step.id, "status": "ACTIVE"})
             before_files = snapshot_workspace(Path.home() / "Desktop")
             before_files.update(snapshot_workspace(Path.home() / "Downloads"))
+            need_screen = str(getattr(step.tool_tier, "value", step.tool_tier)) != "shell"
             before_screen = None
-            try:
-                before_screen = self.sandbox.take_screenshot()
-            except Exception:
-                pass
+            if need_screen:
+                try:
+                    before_screen = self.sandbox.take_screenshot()
+                except Exception:
+                    pass
 
             try:
                 check_stop()
@@ -116,10 +176,11 @@ class Orchestrator:
             after_files = snapshot_workspace(Path.home() / "Desktop")
             after_files.update(snapshot_workspace(Path.home() / "Downloads"))
             after_screen = None
-            try:
-                after_screen = self.sandbox.take_screenshot()
-            except Exception:
-                pass
+            if need_screen:
+                try:
+                    after_screen = self.sandbox.take_screenshot()
+                except Exception:
+                    pass
 
             sensor = compute_sensor_report(
                 before_files,

@@ -15,6 +15,20 @@ class Verifier:
             f"{skill_index()}"
         )
 
+    def _run_tool(self, name: str, args: dict, sandbox, browser):
+        try:
+            if name == "inspect_file":
+                return inspect_file(args.get("path", ""))
+            if name == "browser_read":
+                return browser.read()
+            if name == "run_readonly_shell":
+                return run_readonly_shell(args.get("command", ""))
+            if name == "take_screenshot":
+                return {"ok": True, "error_code": None, "summary": "screenshot", "output": sandbox.take_screenshot()}
+            return {"ok": False, "error_code": "BLOCKED", "summary": "mutating or unknown tool blocked", "output": ""}
+        except Exception as exc:
+            return {"ok": False, "error_code": "ERROR", "summary": f"tool {name} failed", "output": str(exc)}
+
     def verify(self, criteria: str, sandbox, browser, sensor_report=None, original_task: str | None = None) -> Verdict:
         crop_note = ""
         if sensor_report is not None:
@@ -28,40 +42,45 @@ class Verifier:
             f"Criteria: {criteria}. "
             f"Sensor report: {sensor_report.model_dump_json() if sensor_report is not None else 'none'}. "
             f"Zoomed click crops:{crop_note or ' none'}. "
-            'Return strict JSON {"verdict":"PASS|FAIL|NEEDS_USER","evidence":"..."}.'
+            'Return strict JSON {"verdict":"PASS|FAIL|NEEDS_USER","evidence":"..."}. '
+            "You MAY call read-only tools first, then you MUST finish with a verdict."
         )
-        response = self.llm.chat(
-            [
-                {"role": "system", "content": self.system},
-                {"role": "user", "content": prompt},
-            ],
-            tools=VERIFIER_TOOLS,
-        )
-        message = response.choices[0].message
-        tool_calls = getattr(message, "tool_calls", None) or []
-        evidence = []
-        for call in tool_calls:
-            name = call.function.name
-            args = extract_json(call.function.arguments or "{}")
-            if name == "inspect_file":
-                result = inspect_file(args["path"])
-            elif name == "browser_read":
-                result = browser.read()
-            elif name == "run_readonly_shell":
-                result = run_readonly_shell(args["command"])
-            elif name == "take_screenshot":
-                result = {"ok": True, "error_code": None, "summary": "screenshot", "output": sandbox.take_screenshot()}
-            elif name == "submit_verdict":
-                return Verdict(verdict=args["verdict"], evidence=args["evidence"])
-            else:
-                result = {"ok": False, "error_code": "BLOCKED", "summary": "mutating or unknown tool blocked", "output": ""}
-            evidence.append(result)
-        text = getattr(message, "content", "") or ""
-        try:
-            data = extract_json(text)
-            return Verdict(verdict=str(data["verdict"]).upper(), evidence=str(data["evidence"]))
-        except (ValueError, KeyError):
-            return Verdict(
-                verdict="FAIL",
-                evidence=text[:4000] or "Verifier returned no valid verdict",
-            )
+        messages = [
+            {"role": "system", "content": self.system},
+            {"role": "user", "content": prompt},
+        ]
+        for _ in range(4):
+            response = self.llm.chat(messages, tools=VERIFIER_TOOLS)
+            message = response.choices[0].message
+            tool_calls = getattr(message, "tool_calls", None) or []
+            if tool_calls:
+                messages.append({
+                    "role": "assistant",
+                    "content": getattr(message, "content", "") or "",
+                    "tool_calls": [
+                        {"id": getattr(c, "id", ""), "type": "function",
+                         "function": {"name": c.function.name, "arguments": c.function.arguments or "{}"}}
+                        for c in tool_calls
+                    ],
+                })
+                for call in tool_calls:
+                    name = call.function.name
+                    try:
+                        args = extract_json(call.function.arguments or "{}")
+                    except ValueError:
+                        args = {}
+                    if name == "submit_verdict":
+                        return Verdict(verdict=str(args.get("verdict", "FAIL")).upper(), evidence=str(args.get("evidence", "")))
+                    result = self._run_tool(name, args, sandbox, browser)
+                    messages.append({"role": "tool", "tool_call_id": getattr(call, "id", ""), "content": str(result)[:4000]})
+                continue
+            text = getattr(message, "content", "") or ""
+            try:
+                data = extract_json(text)
+                if isinstance(data, dict) and "verdict" in data:
+                    return Verdict(verdict=str(data["verdict"]).upper(), evidence=str(data.get("evidence", "")))
+            except ValueError:
+                pass
+            messages.append({"role": "assistant", "content": text or " "})
+            messages.append({"role": "user", "content": 'Return ONLY strict JSON {"verdict":"PASS|FAIL|NEEDS_USER","evidence":"..."}. No prose.'})
+        return Verdict(verdict="FAIL", evidence="Verifier produced no valid verdict")

@@ -4,6 +4,7 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from pypdf import PdfReader
@@ -11,7 +12,59 @@ from pypdf import PdfReader
 from .safety import check_stop, risky_command
 
 
+APP_COMMANDS = {
+    "calculator": ["galculator"],
+    "galculator": ["galculator"],
+    "xcalc": ["xcalc"],
+    "libreoffice": ["libreoffice", "--writer"],
+    "writer": ["libreoffice", "--writer"],
+    "calc": ["libreoffice", "--calc"],
+    "spreadsheet": ["libreoffice", "--calc"],
+    "browser": ["chromium-agent"],
+    "chromium": ["chromium-agent"],
+    "music": ["audacious"],
+    "audacious": ["audacious"],
+    "calendar": ["osmo"],
+    "osmo": ["osmo"],
+    "terminal": ["xterm"],
+    "files": ["pcmanfm"],
+    "file manager": ["pcmanfm"],
+    "pong": ["chromium-agent", "http://localhost:8000/games/pong.html"],
+    "game": ["chromium-agent", "http://localhost:8000/games/pong.html"],
+    "phantom": ["chromium-agent", "http://localhost:8000"],
+}
+
+
+def launch_app(app: str, wait: float = 1.2) -> dict:
+    """Launch a known desktop app detached on DISPLAY :99. Returns quickly."""
+    check_stop()
+    key = (app or "").strip().lower()
+    cmd = APP_COMMANDS.get(key)
+    if cmd is None:
+        for name, value in APP_COMMANDS.items():
+            if name in key:
+                cmd = value
+                break
+    if cmd is None:
+        return result(False, f"unknown app '{app}'", "known: " + ", ".join(sorted(APP_COMMANDS)), "UNKNOWN_APP")
+    env = os.environ.copy()
+    env.setdefault("DISPLAY", ":99")
+    try:
+        subprocess.Popen(
+            cmd,
+            env=env,
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        time.sleep(wait)
+        return result(True, f"launched {app}", " ".join(cmd))
+    except Exception as exc:
+        return result(False, f"failed to launch {app}", str(exc), "LAUNCH_FAILED")
+
+
 EXECUTOR_TOOLS = [
+    {"type": "function", "function": {"name": "open_app", "description": "Open a desktop app by name: calculator, browser, libreoffice, calc, music, calendar, terminal, files, pong, phantom", "parameters": {"type": "object", "properties": {"app": {"type": "string"}}, "required": ["app"]}}},
     {"type": "function", "function": {"name": "run_shell", "description": "Run a shell command", "parameters": {"type": "object", "properties": {"command": {"type": "string"}, "timeout": {"type": "integer"}}, "required": ["command"]}}},
     {"type": "function", "function": {"name": "run_python_batch", "description": "Run deterministic Python for file/PDF/CSV tasks (restricted)", "parameters": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}}},
     {"type": "function", "function": {"name": "take_screenshot", "description": "Capture the desktop", "parameters": {"type": "object", "properties": {}}}},
@@ -110,22 +163,25 @@ def run_python_batch(code: str, timeout: int = 30) -> dict:
 
 
 def inspect_file(path: str) -> dict:
-    p = Path(path).expanduser()
-    if not p.exists():
-        return result(False, "path not found", "", "NOT_FOUND")
-    if p.is_dir():
-        names = [str(x) for x in sorted(p.iterdir())[:200]]
-        return result(True, "directory listing", "\n".join(names))
-    suffix = p.suffix.lower()
-    if suffix == ".pdf":
-        reader = PdfReader(str(p))
-        text = "\n".join(page.extract_text() or "" for page in reader.pages)
-        return result(True, "PDF text", text)
-    if suffix in (".png", ".jpg", ".jpeg", ".gif"):
-        return result(True, "binary image", str(p))
-    if suffix in (".txt", ".csv", ".json", ".log", ".md", ".py"):
-        return result(True, "text file", p.read_text(encoding="utf-8", errors="replace"))
-    return result(False, "unsupported file type", "", "UNSUPPORTED")
+    try:
+        p = Path(path).expanduser()
+        if not p.exists():
+            return result(False, "path not found", "", "NOT_FOUND")
+        if p.is_dir():
+            names = [str(x) for x in sorted(p.iterdir())[:200]]
+            return result(True, "directory listing", "\n".join(names))
+        suffix = p.suffix.lower()
+        if suffix == ".pdf":
+            reader = PdfReader(str(p))
+            text = "\n".join(page.extract_text() or "" for page in reader.pages)
+            return result(True, "PDF text", text)
+        if suffix in (".png", ".jpg", ".jpeg", ".gif"):
+            return result(True, "binary image", str(p))
+        if suffix in (".txt", ".csv", ".json", ".log", ".md", ".py"):
+            return result(True, "text file", p.read_text(encoding="utf-8", errors="replace"))
+        return result(False, "unsupported file type", "", "UNSUPPORTED")
+    except Exception as exc:  # never crash a tool on permission/IO errors
+        return result(False, "inspect error", str(exc), "ERROR")
 
 
 READONLY_COMMANDS = ("ls", "cat", "head", "tail", "find", "grep", "pwd", "wc", "file", "stat", "sed", "which", "du", "ps")

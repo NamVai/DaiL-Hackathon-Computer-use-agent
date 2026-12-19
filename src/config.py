@@ -31,6 +31,14 @@ class Settings(BaseSettings):
     output_cost_per_1m: float = 0.28   # output tokens
     usd_to_inr_rate: float = 84.0      # editable FX rate for INR display
 
+    # --- Automatic fallback to a local model (Ollama) ---------------------
+    # If the primary provider has no key / errors out (e.g. 401), RoleLLM
+    # transparently retries against the local Ollama endpoint below.
+    fallback_enabled: bool = True
+    fallback_base_url: str = "http://host.docker.internal:11434/v1"
+    fallback_api_key: str = "ollama"
+    fallback_model: str = "qwen3.5:9b"
+
     planner_model: str | None = None
     planner_base_url: str | None = None
     planner_api_key: str | None = None

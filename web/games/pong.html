@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PHANTOM PONG</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: radial-gradient(circle at 50% 20%, #2a0000, #0d0d0d 70%); color: #fff; font-family: "Segoe UI", system-ui, sans-serif; height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  h1 { margin: 0 0 6px; letter-spacing: 4px; font-size: 30px; text-transform: uppercase; }
+  h1 span { display: inline-block; background: #d92323; color: #fff; padding: 0 10px; transform: rotate(-5deg); margin-right: 6px; }
+  .sub { color: #ff8f8f; font-size: 13px; letter-spacing: 2px; margin-bottom: 12px; }
+  .board { position: relative; border: 4px solid #d92323; box-shadow: 0 0 40px rgba(217,35,35,.45); background: #0a0a0a; }
+  canvas { display: block; border-radius: 2px; }
+  .hud { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 14px; pointer-events: none; }
+  .hud.show { background: rgba(10, 10, 10, .78); pointer-events: auto; }
+  .hud .msg { font-size: 22px; letter-spacing: 2px; text-transform: uppercase; color: #ffb7b7; }
+  .hud button { border: 0; cursor: pointer; background: #d92323; color: #fff; font-weight: 800; font-size: 18px; padding: 12px 26px; letter-spacing: 2px; clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); }
+  .hud button:hover { background: #ff3b3b; }
+  .foot { margin-top: 10px; color: #7b7b7b; font: 12px monospace; }
+</style>
+</head>
+<body>
+  <h1><span>P</span>HANTOM PONG</h1>
+  <div class="sub">MOVE YOUR PADDLE WITH THE MOUSE OR ↑ / ↓</div>
+  <div class="board">
+    <canvas id="c" width="720" height="440" aria-label="pong playing field"></canvas>
+    <div id="hud" class="hud show">
+      <div class="msg" id="msg">Ready?</div>
+      <button id="startBtn" aria-label="Start game">START</button>
+    </div>
+  </div>
+  <div class="foot">First to 7 points wins · keys: R = restart</div>
+<script>
+(() => {
+  const c = document.getElementById('c');
+  const ctx = c.getContext('2d');
+  const hud = document.getElementById('hud');
+  const msg = document.getElementById('msg');
+  const startBtn = document.getElementById('startBtn');
+  const W = c.width, H = c.height;
+  const WIN = 7;
+  const pw = 12, ph = 84;
+  let left = { y: H / 2 - ph / 2 }, ai = { y: H / 2 - ph / 2 };
+  let ball = { x: W / 2, y: H / 2, vx: 5, vy: 3, r: 9 };
+  let scoreL = 0, scoreR = 0, running = false;
+
+  function reset(dir = 1) {
+    ball.x = W / 2; ball.y = H / 2;
+    ball.vx = 5 * dir; ball.vy = (Math.random() * 4 - 2);
+  }
+  function serve() {
+    reset(Math.random() < 0.5 ? 1 : -1);
+    running = true; hud.classList.remove('show');
+  }
+  function end(winner) {
+    running = false;
+    msg.textContent = winner + ' WINS! ' + scoreL + '–' + scoreR;
+    startBtn.textContent = 'PLAY AGAIN';
+    hud.classList.add('show');
+    scoreL = 0; scoreR = 0;
+  }
+  function loop() {
+    if (running) {
+      ball.x += ball.vx; ball.y += ball.vy;
+      if (ball.y < ball.r || ball.y > H - ball.r) { ball.vy *= -1; ball.y = Math.max(ball.r, Math.min(H - ball.r, ball.y)); }
+      // player paddle (left)
+      if (ball.x - ball.r < 24 + pw && ball.x > 24 && ball.y > left.y && ball.y < left.y + ph) {
+        ball.vx = Math.abs(ball.vx) * 1.04; ball.vy += (ball.y - (left.y + ph / 2)) / 60; ball.x = 24 + pw + ball.r;
+      }
+      // AI paddle (right)
+      const target = ball.y - ph / 2;
+      ai.y += Math.max(-3.2, Math.min(3.2, target - ai.y));
+      ai.y = Math.max(0, Math.min(H - ph, ai.y));
+      if (ball.x + ball.r > W - 24 - pw && ball.x < W - 24 && ball.y > ai.y && ball.y < ai.y + ph) {
+        ball.vx = -Math.abs(ball.vx) * 1.04; ball.vy += (ball.y - (ai.y + ph / 2)) / 60; ball.x = W - 24 - pw - ball.r;
+      }
+      if (ball.x < -20) { scoreR++; if (scoreR >= WIN) return end('AI'); reset(1); }
+      if (ball.x > W + 20) { scoreL++; if (scoreL >= WIN) return end('YOU'); reset(-1); }
+    }
+    // draw
+    ctx.fillStyle = '#0a0a0a'; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#333'; ctx.setLineDash([8, 12]); ctx.beginPath(); ctx.moveTo(W/2, 0); ctx.lineTo(W/2, H); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#fff'; ctx.fillRect(24, left.y, pw, ph);
+    ctx.fillStyle = '#d92323'; ctx.fillRect(W - 24 - pw, ai.y, pw, ph);
+    ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2); ctx.fillStyle = '#ffb7b7'; ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = '700 34px monospace'; ctx.textAlign = 'center';
+    ctx.fillText(scoreL, W/2 - 46, 46); ctx.fillText(scoreR, W/2 + 46, 46);
+    requestAnimationFrame(loop);
+  }
+  c.addEventListener('mousemove', e => {
+    const r = c.getBoundingClientRect();
+    const y = (e.clientY - r.top) * (H / r.height);
+    left.y = Math.max(0, Math.min(H - ph, y - ph / 2));
+  });
+  window.addEventListener('keydown', e => {
+    if (e.key === 'ArrowUp') left.y = Math.max(0, left.y - 30);
+    if (e.key === 'ArrowDown') left.y = Math.min(H - ph, left.y + 30);
+    if (e.key === 'r' || e.key === 'R') { scoreL = 0; scoreR = 0; serve(); }
+  });
+  startBtn.addEventListener('click', () => { scoreL = 0; scoreR = 0; serve(); });
+  loop();
+})();
+</script>
+</body>
+</html>

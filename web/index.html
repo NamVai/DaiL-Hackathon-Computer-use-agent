@@ -56,6 +56,28 @@
     .drawer.show { display:block; }
     .drawer h4 { margin:0 0 8px; color:#ffb7b7; }
     .drawer img { width:100%; border:1px solid #333; margin:4px 0; }
+    .sprite-band { display:flex; align-items:center; gap:12px; padding:8px 18px; border-bottom:1px solid var(--gray); min-height:92px; }
+    .mascot-wrap { width:84px; height:84px; flex:none; }
+    .mascot { width:84px; height:84px; transform-origin:50% 60%; }
+    .sprite-band[data-state="idle"] .mascot { animation:bob 2.4s ease-in-out infinite; }
+    .sprite-band[data-state="think"] .mascot { animation:tilt 1.6s ease-in-out infinite; }
+    .sprite-band[data-state="tool"] .mascot { animation:bounce .45s ease-in-out infinite; }
+    .sprite-band[data-state="error"] .mascot { animation:shake .35s linear infinite; }
+    .sprite-band[data-state="safety"] .mascot { animation:pulse .6s ease-in-out infinite; }
+    .sprite-band[data-state="done"] .mascot { animation:pop 1s ease-out 1; }
+    .bubble { flex:1; background:#fff; color:#111; padding:10px 14px; font:700 13px "Roboto Mono",monospace; border-radius:3px; position:relative; }
+    .bubble::before { content:''; position:absolute; left:-9px; top:22px; border:9px solid transparent; border-right-color:#fff; }
+    .bubble small { display:block; color:#888; font-weight:400; margin-top:3px; letter-spacing:.5px; }
+    .sprite-band[data-state="error"] .bubble { background:#ffdede; }
+    .sprite-band[data-state="safety"] .bubble { background:#fff7cc; }
+    .sprite-band[data-state="done"] .bubble { background:#dfffe6; }
+    body.plain .sprite-band { display:none; }
+    @keyframes bob { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-5px)} }
+    @keyframes tilt { 0%,100%{transform:rotate(-4deg)} 50%{transform:rotate(5deg)} }
+    @keyframes bounce { 0%,100%{transform:translateY(0) scale(1)} 50%{transform:translateY(-9px) scale(1.04)} }
+    @keyframes shake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-4px) rotate(-3deg)} 75%{transform:translateX(4px) rotate(3deg)} }
+    @keyframes pulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.08)} }
+    @keyframes pop { 0%{transform:scale(.6)} 60%{transform:scale(1.15)} 100%{transform:scale(1)} }
     @media(max-width:1000px){ .shell{grid-template-columns:55% 45%}.metrics{grid-template-columns:repeat(3,1fr)} }
   </style>
 </head>
@@ -85,6 +107,19 @@
         <div class="metric" title="estimated cost">COST<b id="cost" class="cost">$0.0000</b></div>
         <div class="metric" title="average latency">LAT<b id="lat">0s</b></div>
         <div class="metric">MODEL<b id="model">-</b></div>
+      </div>
+      <div class="sprite-band" id="spriteBand" data-state="idle">
+        <div class="mascot-wrap">
+          <svg class="mascot" viewBox="0 0 120 120" aria-hidden="true">
+            <path d="M18 94 Q60 116 102 94 L108 114 Q60 134 12 114 Z" fill="#d92323"/>
+            <path d="M30 40 L44 22 L50 36 L60 14 L70 36 L76 22 L90 40 Z" fill="#0d0d0d" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"/>
+            <path d="M28 44 Q60 8 92 44 Q98 78 60 98 Q22 78 28 44 Z" fill="#0d0d0d" stroke="#ffffff" stroke-width="3"/>
+            <path d="M45 55 L59 50 L56 63 Z" fill="#ffffff"/>
+            <path d="M75 55 L61 50 L64 63 Z" fill="#ffffff"/>
+            <path d="M52 76 Q60 82 68 76" stroke="#d92323" stroke-width="3" fill="none" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="bubble" id="bubble">Waiting for the target.<small>IDLE</small></div>
       </div>
       <div class="main">
         <form id="taskForm" class="composer">
@@ -119,6 +154,8 @@
     const tokensEl = document.getElementById('tokens');
     const costEl = document.getElementById('cost');
     const latEl = document.getElementById('lat');
+    const spriteBand = document.getElementById('spriteBand');
+    const bubble = document.getElementById('bubble');
     const modelEl = document.getElementById('model');
     const wsPill = document.getElementById('wsPill');
     const booting = document.getElementById('booting');
@@ -135,6 +172,19 @@
     const fmtNum = n => { n = Math.round(Number(n) || 0); return n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n); };
     const fmtCost = (usd, isLocal) => (isLocal ? 'LOCAL $0.00' : '$' + (Number(usd) || 0).toFixed(4));
     const fmtLat = ms => { const s = (Number(ms) || 0) / 1000; return (s >= 10 ? s.toFixed(0) : s.toFixed(1)) + 's'; };
+    const QUIPS = {
+      idle: ['Waiting for the target.', 'IDLE'],
+      think: ['Mapping the route...', 'THINKING'],
+      tool: ['Executing — watch closely.', 'ACTION'],
+      error: ['Whoa — missed that! Switching to Plan B!', 'RETRY'],
+      safety: ['Hold up! Need your sign-off first.', 'CONFIRM'],
+      done: ['Task complete. Show\u2019s over.', 'DONE'],
+    };
+    const setSprite = state => {
+      const q = QUIPS[state] || QUIPS.idle;
+      spriteBand.dataset.state = state;
+      bubble.innerHTML = escapeHtml(q[0]) + '<small>' + q[1] + '</small>';
+    };
 
     const setWsPill = ok => {
       wsPill.className = 'pill ' + (ok ? 'online' : 'offline');
@@ -192,9 +242,17 @@
           lastThumbs = { before: event.data.click_crop_before, after: event.data.click_crop_after };
         }
       }
+      if (event.tag === 'PLANNER') setSprite('think');
+      else if (event.tag === 'EXECUTOR') setSprite('tool');
+      else if (event.tag === 'REPLANNER') setSprite('error');
+      else if (event.tag === 'SAFETY') setSprite('safety');
       if (event.tag === 'STATUS') {
+        const st = (event.data && event.data.status) || '';
+        if (st === 'SUCCESS') setSprite('done');
+        else if (st === 'FAILURE') setSprite('error');
+        else setSprite('idle');
         running = false;
-        errorLine('Task ' + (event.data && event.data.status ? event.data.status : 'ended'));
+        errorLine('Task ' + (st || 'ended'));
       }
     };
 
