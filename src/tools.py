@@ -30,6 +30,7 @@ APP_COMMANDS = {
     "files": ["pcmanfm"],
     "file manager": ["pcmanfm"],
     "pong": ["chromium-agent", "http://localhost:8000/games/pong.html"],
+    "pong autoplay": ["chromium-agent", "http://localhost:8000/games/pong.html?autoplay=1"],
     "game": ["chromium-agent", "http://localhost:8000/games/pong.html"],
     "phantom": ["chromium-agent", "http://localhost:8000"],
 }

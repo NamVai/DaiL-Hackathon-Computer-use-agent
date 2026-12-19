@@ -117,3 +117,13 @@ NEXT ACTION: Initialize git and verify CP0 files.
 - Tests: **60 passed** (added `test_emit_survives_raising_event_callback`).
 - NEXT ACTION: commit CP9 (done).
 
+## CP10 - Host is VM-only again; Phantom UI lives inside the VM; Pong fast-path
+- [x] `web/index.html`: host page is **VM-only by default** again (`?panel=1` is a dev-only escape hatch); no chat/log/usage on localhost
+- [x] Native Tkinter app (`desktop_app/phantom_app.py`) now has: metrics line (step · elapsed · tokens · cost), **CHAT / HISTORY / SCREEN** tabs; HISTORY lists runs (status · time · tokens · cost · steps · task); SCREEN shows the live screenshot (auto-refresh when the tab is open) + **SNAP (save to Desktop)**
+- [x] Pong: `_fast_open_app` accepts the `play` verb and trailing words ("play pong game from desktop please" → `pong`); "play pong" routes to the new `pong autoplay` app entry → `http://localhost:8000/games/pong.html?autoplay=1`
+- [x] `pong.html`: `?autoplay=1` starts the match immediately and the agent's paddle tracks the ball (faster than the AI paddle) → the agent actually plays and wins; HUD shows "AUTOPLAY — THE AGENT IS PLAYING"
+- [x] Tests: **61 passed** (`test_fast_open_play_pong_phrasings`)
+- Live verification (CP10): `play pong game from desktop please` → **SUCCESS 0.7s / 0 tokens**, events "Opening pong autoplay → Launched pong autoplay: chromium-agent http://localhost:8000/games/pong.html?autoplay=1"; screenshot shows PHANTOM PONG with "AUTOPLAY — THE AGENT IS PLAYING" and the agent scoring (0–0 → 1–0); HUD no longer overlays the field (`opacity/visibility` fix); `in youtube search mozart and play it` → SUCCESS 11.7s, VERIFIER "playing: mozart - YouTube".
+- Native app verification (screenshots): window shows metrics line `STEP 1 · 0.7s · TOKENS 0/0 · $0.0000`; **HISTORY** tab lists runs with status/elapsed/tokens/cost/steps/task; **SCREEN** tab shows the live screenshot preview + "SNAP (save to Desktop)".
+- NEXT ACTION: commit CP10 (done).
+

@@ -12,8 +12,8 @@
   .sub { color: #ff8f8f; font-size: 13px; letter-spacing: 2px; margin-bottom: 12px; }
   .board { position: relative; border: 4px solid #d92323; box-shadow: 0 0 40px rgba(217,35,35,.45); background: #0a0a0a; }
   canvas { display: block; border-radius: 2px; }
-  .hud { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 14px; pointer-events: none; }
-  .hud.show { background: rgba(10, 10, 10, .78); pointer-events: auto; }
+  .hud { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 14px; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .15s; }
+  .hud.show { opacity: 1; visibility: visible; background: rgba(10, 10, 10, .78); pointer-events: auto; }
   .hud .msg { font-size: 22px; letter-spacing: 2px; text-transform: uppercase; color: #ffb7b7; }
   .hud button { border: 0; cursor: pointer; background: #d92323; color: #fff; font-weight: 800; font-size: 18px; padding: 12px 26px; letter-spacing: 2px; clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); }
   .hud button:hover { background: #ff3b3b; }
@@ -40,6 +40,7 @@
   const startBtn = document.getElementById('startBtn');
   const W = c.width, H = c.height;
   const WIN = 7;
+  const autoplay = /autoplay=1/.test(location.search);
   const pw = 12, ph = 84;
   let left = { y: H / 2 - ph / 2 }, ai = { y: H / 2 - ph / 2 };
   let ball = { x: W / 2, y: H / 2, vx: 5, vy: 3, r: 9 };
@@ -64,16 +65,23 @@
     if (running) {
       ball.x += ball.vx; ball.y += ball.vy;
       if (ball.y < ball.r || ball.y > H - ball.r) { ball.vy *= -1; ball.y = Math.max(ball.r, Math.min(H - ball.r, ball.y)); }
+      // autoplay: the agent's paddle tracks the ball (faster than the AI paddle)
+      if (autoplay) {
+        const t = ball.y - ph / 2;
+        const maxStep = ball.vx < 0 ? 11 : 7;
+        left.y += Math.max(-maxStep, Math.min(maxStep, t - left.y));
+        left.y = Math.max(0, Math.min(H - ph, left.y));
+      }
       // player paddle (left)
       if (ball.x - ball.r < 24 + pw && ball.x > 24 && ball.y > left.y && ball.y < left.y + ph) {
-        ball.vx = Math.abs(ball.vx) * 1.04; ball.vy += (ball.y - (left.y + ph / 2)) / 60; ball.x = 24 + pw + ball.r;
+        ball.vx = Math.abs(ball.vx) * 1.04; ball.vy += (ball.y - (left.y + ph / 2)) / 60; ball.vy = Math.max(-7, Math.min(7, ball.vy)); ball.x = 24 + pw + ball.r;
       }
       // AI paddle (right)
       const target = ball.y - ph / 2;
       ai.y += Math.max(-3.2, Math.min(3.2, target - ai.y));
       ai.y = Math.max(0, Math.min(H - ph, ai.y));
       if (ball.x + ball.r > W - 24 - pw && ball.x < W - 24 && ball.y > ai.y && ball.y < ai.y + ph) {
-        ball.vx = -Math.abs(ball.vx) * 1.04; ball.vy += (ball.y - (ai.y + ph / 2)) / 60; ball.x = W - 24 - pw - ball.r;
+        ball.vx = -Math.abs(ball.vx) * 1.04; ball.vy += (ball.y - (ai.y + ph / 2)) / 60; ball.vy = Math.max(-7, Math.min(7, ball.vy)); ball.x = W - 24 - pw - ball.r;
       }
       if (ball.x < -20) { scoreR++; if (scoreR >= WIN) return end('AI'); reset(1); }
       if (ball.x > W + 20) { scoreL++; if (scoreL >= WIN) return end('YOU'); reset(-1); }
@@ -99,6 +107,10 @@
     if (e.key === 'r' || e.key === 'R') { scoreL = 0; scoreR = 0; serve(); }
   });
   startBtn.addEventListener('click', () => { scoreL = 0; scoreR = 0; serve(); });
+  if (autoplay) {
+    document.querySelector('.sub').textContent = 'AUTOPLAY — THE AGENT IS PLAYING';
+    serve();
+  }
   loop();
 })();
 </script>

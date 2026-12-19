@@ -313,7 +313,9 @@
     const QS = new URLSearchParams(location.search);
     const NOVNC_OFF = QS.get('novnc') === '0';
     if (NOVNC_OFF) document.body.classList.add('novnc-off');
-    if (QS.get('panel') === '0') document.body.classList.add('desktop-only');
+    // Host page is VM-only by default. The Phantom Agent UI lives inside the VM
+    // (desktop_app/phantom_app.py). `?panel=1` shows this dev panel for debugging.
+    if (QS.get('panel') !== '1') document.body.classList.add('desktop-only');
     const mountIframe = () => {
       if (NOVNC_OFF) { hideBooting(); return; }
       if (iframeMounted) return;

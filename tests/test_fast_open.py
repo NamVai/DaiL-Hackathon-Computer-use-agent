@@ -12,6 +12,15 @@ def test_fast_open_detection():
     assert _fast_open_app("open phantom agent") == "phantom"
 
 
+def test_fast_open_play_pong_phrasings():
+    assert _fast_open_app("play pong") == "pong"
+    assert _fast_open_app("play the pong game") == "pong"
+    assert _fast_open_app("play pong game from desktop please") == "pong"
+    assert _fast_open_app("open pong game on desktop") == "pong"
+    assert "pong autoplay" in APP_COMMANDS
+    assert "autoplay=1" in APP_COMMANDS["pong autoplay"][-1]
+
+
 def test_fast_open_skips_compound_tasks():
     assert _fast_open_app("Create a file") is None
     assert _fast_open_app("Open calculator and calculate 10+16") is None

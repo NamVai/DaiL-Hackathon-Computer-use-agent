@@ -26,8 +26,10 @@ MAX_VERIFY_RETRIES_PER_STEP = 1
 MAX_HANDOFFS = 20
 
 _OPEN_RE = re.compile(
-    r"^\s*(?:please\s+)?(?:open|launch|start|run)\s+(?:the\s+|a\s+|my\s+)?(?P<app>[a-z0-9 _.-]+?)"
-    r"(?:\s+(?:app|application|program))?\s*[.!]?\s*$",
+    r"^\s*(?:please\s+|can you\s+|could you\s+)?(?:open|launch|start|run|play)\s+(?:the\s+|a\s+|my\s+)?"
+    r"(?P<app>[a-z0-9 _.-]+?)"
+    r"(?:\s+(?:app|application|program|game|from\s+(?:the\s+)?desktop|on\s+(?:the\s+)?desktop|please))*"
+    r"\s*[.!]?\s*$",
     re.IGNORECASE,
 )
 
@@ -36,7 +38,7 @@ _COMPOUND_WORDS = {"and", "then", "calculate", "type", "write", "create", "press
 
 
 def _fast_open_app(task: str) -> str | None:
-    """Return a known app key when the task is a pure single 'open X' intent."""
+    """Return a known app key when the task is a pure single 'open/play X' intent."""
     match = _OPEN_RE.match(task or "")
     if not match:
         return None
@@ -620,6 +622,8 @@ class Orchestrator:
         self.tracer = Tracer(run_id)
         fast_app = _fast_open_app(task)
         if fast_app is not None:
+            if fast_app == "pong" and re.search(r"\bplay\b", task or "", re.IGNORECASE):
+                return self._run_fast_open("pong autoplay")
             return self._run_fast_open(fast_app)
         site_url = _fast_open_site(task)
         if site_url is not None:

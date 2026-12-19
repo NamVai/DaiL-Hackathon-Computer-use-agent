@@ -5,6 +5,7 @@ Animated mascot + ChatGPT-style dialogue bar + voice (mic + TTS) and audio
 controls. Talks to the local Phantom backend on :8000.
 """
 
+import base64
 import json
 import os
 import shutil
@@ -16,6 +17,7 @@ import urllib.error
 import urllib.request
 
 import tkinter as tk
+from tkinter import ttk
 
 API = os.environ.get("PHANTOM_API", "http://127.0.0.1:8000")
 BG, FG, RED, GRAY = "#0d0d0d", "#ffffff", "#d92323", "#7b7b7b"
@@ -57,13 +59,17 @@ class PhantomApp:
     def __init__(self, root):
         self.root = root
         root.title("Phantom Agent")
-        root.geometry("560x780")
+        root.geometry("620x900")
         root.configure(bg=BG)
         self.state = "idle"
         self.seen = 0
         self.speaking = tk.BooleanVar(value=False)
         self.recording = False
+        self.screen_img = None
+        self._screen_busy = False
+        self._tick = 0
         self._build()
+        self.refresh_history()
 
     def _build(self):
         top = tk.Frame(self.root, bg=BG)
@@ -80,9 +86,36 @@ class PhantomApp:
                                font=("TkFixedFont", 11, "bold"), anchor="w", justify="left", padx=12, pady=8)
         self.bubble.pack(fill="x", padx=14, pady=(6, 8))
 
-        self.chat = tk.Text(self.root, bg="#080808", fg="#dddddd", font=("TkFixedFont", 10), wrap="word",
+        self.metrics = tk.Label(self.root, text="STEP 0 · 0.0s · TOKENS 0/0 · $0.0000", bg=BG, fg="#ffb7b7",
+                                font=("TkFixedFont", 9, "bold"), anchor="w")
+        self.metrics.pack(fill="x", padx=16, pady=(0, 4))
+
+        self.tabs = ttk.Notebook(self.root)
+        self.tabs.pack(fill="both", expand=True, padx=14)
+
+        chat_tab = tk.Frame(self.tabs, bg="#080808")
+        self.chat = tk.Text(chat_tab, bg="#080808", fg="#dddddd", font=("TkFixedFont", 10), wrap="word",
                             relief="flat", padx=10, pady=8, state="disabled")
-        self.chat.pack(fill="both", expand=True, padx=14)
+        self.chat.pack(fill="both", expand=True)
+        self.tabs.add(chat_tab, text="CHAT")
+
+        hist_tab = tk.Frame(self.tabs, bg="#080808")
+        self.hist = tk.Text(hist_tab, bg="#080808", fg="#dddddd", font=("TkFixedFont", 10), wrap="word",
+                            relief="flat", padx=10, pady=8, state="disabled")
+        self.hist.pack(fill="both", expand=True)
+        tk.Button(hist_tab, text="REFRESH", bg="#2a2a2a", fg="#cccccc", relief="flat", padx=10,
+                  command=self.refresh_history).pack(anchor="e", pady=(0, 6))
+        self.tabs.add(hist_tab, text="HISTORY")
+
+        scr_tab = tk.Frame(self.tabs, bg="#080808")
+        self.screen_label = tk.Label(scr_tab, bg="#000000", fg=GRAY, text="(no screenshot yet)",
+                                     font=("TkFixedFont", 10))
+        self.screen_label.pack(fill="both", expand=True)
+        scr_row = tk.Frame(scr_tab, bg="#080808")
+        scr_row.pack(fill="x")
+        tk.Button(scr_row, text="SNAP (save to Desktop)", bg="#2a2a2a", fg="#cccccc", relief="flat", padx=10,
+                  command=self.snap).pack(side="right", pady=(4, 6))
+        self.tabs.add(scr_tab, text="SCREEN")
 
         bar = tk.Frame(self.root, bg=BG)
         bar.pack(fill="x", padx=14, pady=10)
@@ -142,6 +175,83 @@ class PhantomApp:
             return
         threading.Thread(target=lambda: subprocess.run([exe, text[:200]], capture_output=True), daemon=True).start()
 
+    # ---- history / live screen (inside the VM) ----
+    def refresh_history(self):
+        data = api_get("/api/history?limit=25")
+        if not data or not data.get("ok"):
+            return
+        rows = data.get("runs") or []
+        lines = []
+        for r in rows:
+            lines.append(
+                f"{str(r.get('status', '?')):7s} · {r.get('elapsed_s', 0)}s · "
+                f"tok {r.get('prompt_tokens', 0)}/{r.get('completion_tokens', 0)} · "
+                f"${float(r.get('est_cost_usd') or 0):.4f} · {r.get('steps', 0)} steps\n"
+                f"   {str(r.get('task', ''))[:90]}"
+            )
+        text = "\n".join(lines) if lines else "No completed runs yet."
+        try:
+            self.hist.config(state="normal")
+            self.hist.delete("1.0", "end")
+            self.hist.insert("end", text + "\n")
+            self.hist.config(state="disabled")
+        except Exception:
+            pass
+
+    def refresh_screen(self):
+        if self._screen_busy:
+            return
+        self._screen_busy = True
+
+        def worker():
+            img = None
+            try:
+                with urllib.request.urlopen(f"{API}/api/screen?ts={int(time.time() * 1000)}", timeout=6) as resp:
+                    img = resp.read()
+            except Exception:
+                img = None
+            try:
+                self.root.after(0, lambda: self._show_screen(img))
+            except Exception:
+                self._screen_busy = False
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _show_screen(self, img_bytes):
+        self._screen_busy = False
+        if not img_bytes:
+            return
+        try:
+            img = tk.PhotoImage(data=base64.b64encode(img_bytes).decode("ascii"))
+            if img.width() > 560:
+                img = img.subsample(2, 2)
+            self.screen_img = img
+            self.screen_label.config(image=img, text="")
+        except Exception as exc:
+            self.screen_label.config(text=f"screenshot preview error: {exc}")
+
+    def snap(self):
+        def worker():
+            try:
+                urllib.request.urlopen(f"{API}/api/screen?save=1", timeout=8).read()
+                self.root.after(0, lambda: self._append("[SNAP] screenshot saved to Desktop"))
+            except Exception as exc:
+                self.root.after(0, lambda: self._append(f"[SNAP] failed: {exc}"))
+            self.refresh_screen()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _update_metrics(self, ev):
+        d = ev.get("data") or {}
+        try:
+            self.metrics.config(
+                text=(f"STEP {ev.get('step', 0)} · {float(ev.get('elapsed_s') or 0):.1f}s · "
+                      f"TOKENS {ev.get('prompt_tokens', 0)}/{ev.get('completion_tokens', 0)} · "
+                      f"${float(d.get('cost_usd') or 0):.4f}")
+            )
+        except Exception:
+            pass
+
     def poll(self):
         data = api_get("/api/events")
         if data and data.get("ok"):
@@ -164,7 +274,20 @@ class PhantomApp:
                     self.set_state("done" if st == "SUCCESS" else "error" if st == "FAILURE" else "idle")
                     if self.speaking.get():
                         self._speak(str(ev.get("message", "")))
+                    self.refresh_history()
+                    self.refresh_screen()
+            if events:
+                self._update_metrics(events[-1])
             self.seen = len(events)
+        self._tick += 1
+        try:
+            on_screen_tab = self.tabs.index(self.tabs.select()) == 2
+        except Exception:
+            on_screen_tab = False
+        if on_screen_tab and self._tick % 5 == 0:
+            self.refresh_screen()
+        if self._tick % 20 == 0:
+            self.refresh_history()
         self.root.after(600, self.poll)
 
     def send(self):
