@@ -1,0 +1,15 @@
+services:
+  computer-use:
+    build:
+      context: .
+      dockerfile: sandbox_docker/Dockerfile
+    init: true
+    ipc: host
+    ports:
+      - "8000:8000"
+      - "6080:6080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file: .env
+    volumes:
+      - ./data:/app/data
