@@ -1,20 +1,28 @@
 from .json_utils import extract_json
 from ..llm import get_client_for_role
+from ..skills import skill_index
 from ..state import PlanStep, ToolTier
 
 
 class Replanner:
     def __init__(self, llm=None):
         self.llm = llm or get_client_for_role("replanner")
+        self.system = (
+            "You are the Replanner role. Diagnose the failure in one line and return "
+            "revised remaining steps as strict JSON. "
+            '{"root_cause":"...","steps":[{"id":"...","description":"...","verify_criteria":"...","tool_tier":"shell|browser|gui"}]}\n'
+            f"{skill_index()}"
+        )
 
     def replan(self, task: str, failed_step: PlanStep, evidence: str, sensor_report, remaining_steps: list[PlanStep]) -> tuple[str, list[PlanStep]]:
         prompt = (
-            "Diagnose the failure in 1 line, then return revised remaining steps as JSON. "
             f"Task={task}; failed_step={failed_step.model_dump_json()}; evidence={evidence}; "
-            f"sensor={sensor_report.model_dump_json()}; remaining={ [x.model_dump() for x in remaining_steps] }. "
-            'Return {"root_cause":"...","steps":[{"id":"...","description":"...","verify_criteria":"...","tool_tier":"shell|browser|gui"}]}'
+            f"sensor={sensor_report.model_dump_json()}; remaining={ [x.model_dump() for x in remaining_steps] }."
         )
-        response = self.llm.chat([{"role": "user", "content": prompt}])
+        response = self.llm.chat([
+            {"role": "system", "content": self.system},
+            {"role": "user", "content": prompt},
+        ])
         text = response.choices[0].message.content or ""
         try:
             data = extract_json(text)

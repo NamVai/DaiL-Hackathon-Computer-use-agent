@@ -18,6 +18,26 @@ DESTRUCTIVE_PATTERNS = (
     r">\s*/",
 )
 
+# Action-reversibility tiers (canonical classification).
+REVERSIBLE_ACTIONS = {
+    "take_screenshot", "browser_read", "run_readonly_shell", "inspect_file",
+    "step_done", "submit_verdict",
+}
+COMPENSATABLE_ACTIONS = {
+    "run_shell", "run_python_batch", "browser_action", "gui_type",
+    "gui_click", "gui_hotkey", "gui_scroll",
+}
+IRREVERSIBLE_ACTIONS: set[str] = set()
+
+
+def classify_action(action_name: str) -> str:
+    """Map an action name to REVERSIBLE | COMPENSATABLE | IRREVERSIBLE."""
+    if action_name in REVERSIBLE_ACTIONS:
+        return "REVERSIBLE"
+    if action_name in IRREVERSIBLE_ACTIONS:
+        return "IRREVERSIBLE"
+    return "COMPENSATABLE"
+
 
 def risky_command(command: str) -> bool:
     lower = command.lower()

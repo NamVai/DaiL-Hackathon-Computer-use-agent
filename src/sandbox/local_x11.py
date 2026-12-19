@@ -1,9 +1,13 @@
 import os
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
+from PIL import Image, ImageDraw
+
 from .base import Sandbox
+from ..config import get_settings
 
 
 def tool_result(ok: bool, summary: str, output: str = "", error_code: str | None = None) -> dict:
@@ -55,6 +59,48 @@ class LocalX11Sandbox(Sandbox):
             env=os.environ.copy(),
         )
         return str(path)
+
+    def _shot_path(self, tag: str) -> str:
+        return Path(tempfile.gettempdir()) / f"agent-{tag}-{next(tempfile._get_candidate_names())}.png"
+
+    def crosshair_frame(self, x: int, y: int) -> str:
+        """Full desktop frame with a red crosshair drawn at (x, y)."""
+        full = self.take_screenshot()
+        out = self._shot_path("crosshair")
+        with Image.open(full).convert("RGB") as img:
+            draw = ImageDraw.Draw(img)
+            draw.line([(x - 24, y), (x + 24, y)], fill=(217, 35, 35), width=3)
+            draw.line([(x, y - 24), (x, y + 24)], fill=(217, 35, 35), width=3)
+            draw.ellipse([x - 7, y - 7, x + 7, y + 7], outline=(217, 35, 35), width=2)
+            img.save(out)
+        return str(out)
+
+    def crop_around(self, x: int, y: int, size: int = 320, tag: str = "clickcrop") -> str:
+        """Zoomed crop centred on (x, y), clamped to screen bounds."""
+        full = self.take_screenshot()
+        out = self._shot_path(tag)
+        with Image.open(full).convert("RGB") as img:
+            left = max(0, int(x) - size // 2)
+            top = max(0, int(y) - size // 2)
+            box = (left, top, left + size, top + size)
+            img.crop(box).save(out)
+        return str(out)
+
+    def click_with_crops(self, x: int, y: int, settle_seconds: float | None = None) -> dict:
+        """Verified GUI click: crosshair before, click, settle wait, zoomed crop after."""
+        settle = settle_seconds if settle_seconds is not None else get_settings().click_settle_seconds
+        before = self.crosshair_frame(x, y)
+        click = self.gui_click(x, y)
+        time.sleep(settle)
+        after = self.crop_around(x, y, 320)
+        return {
+            "ok": click.get("ok", False),
+            "error_code": click.get("error_code"),
+            "summary": "verified click",
+            "output": click.get("output", ""),
+            "before": before,
+            "after": after,
+        }
 
     def gui_click(self, x: int, y: int) -> dict:
         completed = subprocess.run(["xdotool", "mousemove", str(x), str(y), "click", "1"], capture_output=True, text=True)

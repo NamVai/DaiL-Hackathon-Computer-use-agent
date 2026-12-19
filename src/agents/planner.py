@@ -1,19 +1,26 @@
 from .json_utils import extract_json
 from ..llm import get_client_for_role
+from ..skills import skill_index
 from ..state import PlanStep, ToolTier
 
 
 class Planner:
     def __init__(self, llm=None):
         self.llm = llm or get_client_for_role("planner")
+        # Static-first: system instructions + skill index are cache-stable.
+        self.system = (
+            "You are the Planner role of a self-correcting computer-use agent. "
+            "Decompose the user task into 2-6 concise, verifiable subtasks. "
+            'Return strict JSON: {"steps":[{"id":"1","description":"...","verify_criteria":"...","tool_tier":"shell|browser|gui"}]}.\n'
+            f"{skill_index()}"
+        )
 
     def plan(self, task: str, lessons: list[str] | None = None) -> list[PlanStep]:
-        prompt = (
-            "Create 2-6 concise subtasks as JSON. "
-            'Return {"steps":[{"id":"1","description":"...","verify_criteria":"...","tool_tier":"shell|browser|gui"}]}.\n'
-            f"Task: {task}\nLessons: {lessons or []}"
-        )
-        response = self.llm.chat([{"role": "user", "content": prompt}])
+        prompt = f"Task: {task}\nLessons: {lessons or []}"
+        response = self.llm.chat([
+            {"role": "system", "content": self.system},
+            {"role": "user", "content": prompt},
+        ])
         text = response.choices[0].message.content or ""
         try:
             data = extract_json(text)

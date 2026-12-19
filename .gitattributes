@@ -1,0 +1,11 @@
+# Normalize line endings: LF for scripts/containers, CRLF for PowerShell.
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.py text eol=lf
+*.html text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.json text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.ps1 text eol=crlf

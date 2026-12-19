@@ -9,10 +9,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN useradd -m -d /home/agent -s /bin/bash agent
 WORKDIR /app
 COPY requirements.txt /app/requirements.txt
-RUN pip install --no-cache-dir -r /app/requirements.txt
+RUN pip install --no-cache-dir --break-system-packages --ignore-installed -r /app/requirements.txt
 
 COPY . /app
-RUN mkdir -p /app/data /home/agent/Desktop /home/agent/Downloads && \
+RUN sed -i 's/\r$//' /app/sandbox_docker/entrypoint.sh && \
+    chmod +x /app/sandbox_docker/entrypoint.sh && \
+    mkdir -p /app/data /home/agent/Desktop /home/agent/Downloads && \
     chown -R agent:agent /app /home/agent
 
 USER agent

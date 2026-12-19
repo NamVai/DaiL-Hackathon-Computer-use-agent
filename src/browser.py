@@ -1,11 +1,33 @@
 from playwright.sync_api import sync_playwright
 
+SNAPSHOT_JS = """
+() => {
+  const sel = 'a,button,input,select,textarea,[role],[contenteditable="true"],[onclick]';
+  const nodes = Array.from(document.querySelectorAll(sel)).filter(el => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  }).slice(0, 120);
+  const out = [];
+  nodes.forEach((el, i) => {
+    const ref = 'e' + (i + 1);
+    el.setAttribute('data-agent-ref', ref);
+    const rect = el.getBoundingClientRect();
+    const text = (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('placeholder') || '').trim().slice(0, 80);
+    const tag = el.tagName.toLowerCase();
+    const role = el.getAttribute('role') || (tag === 'a' ? 'link' : tag === 'button' ? 'button' : tag === 'input' ? 'textbox' : tag);
+    out.push({ref: ref, role: role, name: text, x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.width), h: Math.round(rect.height)});
+  });
+  return out;
+}
+"""
+
 
 class Browser:
     def __init__(self):
         self._playwright = None
         self._browser = None
         self._page = None
+        self.snapshot_id = 0
 
     def start(self) -> None:
         self._playwright = sync_playwright().start()
@@ -33,6 +55,30 @@ class Browser:
             "summary": "read current page",
             "output": self._page.locator("body").inner_text(timeout=5000)[:4000],
         }
+
+    def snapshot(self) -> dict:
+        """ARIA accessibility snapshot with monotonically incrementing snapshot_id."""
+        if not self._page:
+            return {"ok": False, "error_code": "NO_PAGE", "summary": "browser is not open", "output": "", "snapshot_id": 0, "elements": []}
+        self.snapshot_id += 1
+        try:
+            elements = self._page.evaluate(SNAPSHOT_JS)
+        except Exception as exc:
+            return {"ok": False, "error_code": "SNAPSHOT_FAILED", "summary": "snapshot failed", "output": str(exc), "snapshot_id": self.snapshot_id, "elements": []}
+        lines = [f"[{e['ref']}] {e['role']} '{e['name']}' @({e['x']},{e['y']})" for e in elements]
+        return {"ok": True, "error_code": None, "summary": "ARIA snapshot", "output": "\n".join(lines), "snapshot_id": self.snapshot_id, "elements": elements}
+
+    def click_ref(self, ref: str, expected_snapshot_id: int | None = None) -> dict:
+        """Click a `[eN]` ref. Rejects stale refs when a snapshot_id is supplied."""
+        if not self._page:
+            return {"ok": False, "error_code": "NO_PAGE", "summary": "browser is not open", "output": ""}
+        if expected_snapshot_id is not None and expected_snapshot_id != self.snapshot_id:
+            return {"ok": False, "error_code": "STALE_SNAPSHOT", "summary": "snapshot changed; re-snapshot first", "output": ""}
+        try:
+            self._page.click(f'[data-agent-ref="{ref}"]', timeout=10000)
+            return {"ok": True, "error_code": None, "summary": f"clicked {ref}", "output": self._page.url}
+        except Exception as exc:
+            return {"ok": False, "error_code": "CLICK_FAILED", "summary": f"failed to click {ref}", "output": str(exc)}
 
     def click(self, selector: str) -> dict:
         if not self._page:

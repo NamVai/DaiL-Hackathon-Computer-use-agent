@@ -4,7 +4,14 @@ set -euo pipefail
 export HOME="${HOME:-/home/agent}"
 export DISPLAY="${DISPLAY:-:99}"
 
-Xvfb :99 -screen 0 1280x800x24 &
+log() { echo "[entrypoint] $*" >&2; }
+
+# --- Xvfb ----------------------------------------------------------------
+# Clean any stale lock/socket left by a previous container run (docker
+# compose restart reuses /tmp, so a leftover .X99-lock would block Xvfb).
+rm -f /tmp/.X99-lock /tmp/.X11-unix/X99 2>/dev/null || true
+
+Xvfb :99 -screen 0 1280x800x24 -nolisten tcp &
 XVFB_PID=$!
 
 for _ in $(seq 1 50); do
@@ -13,8 +20,46 @@ for _ in $(seq 1 50); do
 done
 
 fluxbox >/tmp/fluxbox.log 2>&1 &
-x11vnc -display :99 -forever -shared -rfbport 5900 >/tmp/x11vnc.log 2>&1 &
-websockify --web=/usr/share/novnc/ 6080 localhost:5900 >/tmp/novnc.log 2>&1 &
+
+# --- supervision loop: auto-restart a service if it dies ------------------
+supervise() {
+  local name="$1"; shift
+  local logfile="$1"; shift
+  (
+    while true; do
+      log "starting $name"
+      "$@" >>"$logfile" 2>&1 || true
+      log "$name exited; restarting in 1s"
+      sleep 1
+    done
+  ) &
+}
+
+# x11vnc bound to loopback only; websockify exposes it on 0.0.0.0:6080.
+supervise x11vnc /tmp/x11vnc.log \
+  x11vnc -display :99 -forever -shared -nopw -rfbport 5900 -localhost
+
+sleep 1
+supervise websockify /tmp/novnc.log \
+  websockify --web=/usr/share/novnc/ 0.0.0.0:6080 127.0.0.1:5900
+
+# --- wait for TCP readiness ----------------------------------------------
+wait_tcp() {
+  local host="$1" port="$2" tries="${3:-60}"
+  local i
+  for i in $(seq 1 "$tries"); do
+    if timeout 1 bash -c "</dev/tcp/$host/$port" 2>/dev/null; then
+      return 0
+    fi
+    sleep 0.2
+  done
+  return 1
+}
+
+log "waiting for VNC :5900"
+wait_tcp 127.0.0.1 5900 || log "WARNING: VNC :5900 not ready"
+log "waiting for noVNC :6080"
+wait_tcp 127.0.0.1 6080 || log "WARNING: noVNC :6080 not ready"
 
 python3 /app/sandbox_docker/seed_fixtures.py
 

@@ -1,14 +1,32 @@
 import asyncio
+import json
+import socket
+import tempfile
 import threading
+import time
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse
+import httpx
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from .orchestrator import Orchestrator
 from . import safety
+from .bbon import BestOfN, default_judge
+from .config import get_settings
+from .metrics import log_run, read_log, tracker
+from .orchestrator import Orchestrator
+from .rollback import last_snapshot, rollback
+from .skills import list_skills, load_skill
+from .telemetry import list_traces, read_trace
 
+try:
+    from websockets.asyncio.client import connect as ws_connect  # websockets >= 14
+except Exception:  # pragma: no cover - older websockets
+    try:
+        from websockets import connect as ws_connect  # type: ignore
+    except Exception:  # pragma: no cover - websockets absent
+        ws_connect = None  # type: ignore
 
 app = FastAPI(title="Computer Use Agent")
 connections: set[WebSocket] = set()
@@ -16,14 +34,24 @@ worker: Orchestrator | None = None
 worker_thread: threading.Thread | None = None
 lock = threading.Lock()
 current_state = None
+current_run_id: str | None = None
 
 
 class TaskRequest(BaseModel):
     task: str
+    parallel_n: int = 1
 
 
 class ConfirmRequest(BaseModel):
     approved: bool
+
+
+def _tcp_open(host: str, port: int, timeout: float = 0.5) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except Exception:
+        return False
 
 
 @app.get("/")
@@ -33,12 +61,26 @@ def index():
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "status": "ready"}
+    settings = get_settings()
+    vnc_ok = _tcp_open("127.0.0.1", 5900)
+    novnc_ok = _tcp_open("127.0.0.1", 6080)
+    in_container = Path("/.dockerenv").exists()
+    return {
+        "ok": True,
+        "status": "ready",
+        "desktop_ready": bool(vnc_ok and novnc_ok),
+        "vnc_ok": vnc_ok,
+        "novnc_ok": novnc_ok,
+        "active_model": settings.llm_model,
+        "provider_url_host": settings.provider_url_host,
+        "ws_clients": len(connections),
+        "in_container": in_container,
+    }
 
 
 @app.post("/api/task")
 def start_task(request: TaskRequest):
-    global worker, worker_thread, current_state
+    global worker, worker_thread, current_state, current_run_id
     if worker_thread and worker_thread.is_alive():
         return JSONResponse(status_code=409, content={"ok": False, "error": "task already running"})
     safety.STOP.clear()
@@ -47,9 +89,34 @@ def start_task(request: TaskRequest):
         asyncio.run(push_event(event.model_dump()))
 
     def run():
-        global current_state
-        orchestrator = Orchestrator(event_callback=callback)
-        current_state = orchestrator.run(request.task)
+        global current_state, current_run_id
+        n = max(1, int(request.parallel_n or 1))
+        result = BestOfN(n).run(
+            request.task,
+            lambda: Orchestrator(event_callback=callback).run(request.task),
+            default_judge,
+        )
+        current_state = result["state"]
+        current_run_id = getattr(current_state, "run_id", None)
+        try:
+            run_metrics = tracker.summary()["run"]
+            log_run({
+                "timestamp": time.time(),
+                "task": request.task[:120],
+                "status": current_state.status.value if current_state else "UNKNOWN",
+                "steps": getattr(current_state, "steps_used", 0) if current_state else 0,
+                "elapsed_s": round(run_metrics.get("elapsed_s", 0.0), 2),
+                "model": get_settings().llm_model,
+                "prompt_tokens": run_metrics["prompt_tokens"],
+                "cached_tokens": run_metrics["cached_tokens"],
+                "completion_tokens": run_metrics["completion_tokens"],
+                "reasoning_tokens": run_metrics["reasoning_tokens"],
+                "calls": run_metrics["calls"],
+                "est_cost_usd": round(run_metrics["cost_usd"], 6),
+                "est_cost_inr": round(run_metrics["cost_inr"], 6),
+            })
+        except Exception:
+            pass
 
     worker_thread = threading.Thread(target=run, daemon=True)
     worker_thread.start()
@@ -83,6 +150,136 @@ def reset_fixtures():
 @app.post("/api/transcribe")
 def transcribe():
     return JSONResponse(status_code=501, content={"ok": False, "error": "Voice transcription is not implemented"})
+
+
+@app.post("/api/rollback")
+def api_rollback():
+    global current_run_id
+    if not current_run_id:
+        return JSONResponse(status_code=404, content={"ok": False, "error": "no run to roll back"})
+    step = last_snapshot(current_run_id)
+    return rollback(current_run_id, step)
+
+
+@app.get("/api/usage")
+def api_usage():
+    summary = tracker.summary()
+    return {
+        "ok": True,
+        "run": summary["run"],
+        "session": summary["session"],
+        "recent": read_log(20),
+    }
+
+
+@app.get("/api/traces")
+def api_traces():
+    return {"ok": True, "traces": list_traces()}
+
+
+@app.get("/api/traces/{run_id}")
+def api_trace(run_id: str):
+    return {"ok": True, "run_id": run_id, "spans": read_trace(run_id)}
+
+
+@app.get("/api/skills")
+def api_skills():
+    return {"ok": True, "skills": list_skills()}
+
+
+@app.get("/api/skills/{slug}")
+def api_skill(slug: str):
+    content = load_skill(slug)
+    if content is None:
+        return JSONResponse(status_code=404, content={"ok": False, "error": "skill not found"})
+    return {"ok": True, "slug": slug, "content": content}
+
+
+@app.get("/api/screenshot/{name}")
+def api_screenshot(name: str):
+    # Only serve files from the sandbox temp dir, by basename (no traversal).
+    base = Path(name).name
+    if not base or base != name or "/" in name or "\\" in name:
+        return JSONResponse(status_code=400, content={"ok": False, "error": "invalid screenshot name"})
+    path = Path(tempfile.gettempdir()) / base
+    if not path.exists():
+        return JSONResponse(status_code=404, content={"ok": False, "error": "screenshot not found"})
+    return FileResponse(str(path), media_type="image/png")
+
+
+@app.get("/novnc/{path:path}")
+async def novnc_proxy(path: str, request: Request):
+    target = f"http://127.0.0.1:6080/{path}"
+    if request.url.query:
+        target += "?" + request.url.query
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.get(target)
+    except Exception as exc:
+        return JSONResponse(status_code=502, content={"error": f"noVNC backend unavailable: {exc}"})
+    media_type = resp.headers.get("content-type", "application/octet-stream").split(";")[0]
+    return Response(content=resp.content, media_type=media_type, status_code=resp.status_code)
+
+
+@app.get("/novnc")
+async def novnc_root():
+    return Response(status_code=302, headers={"Location": "/novnc/vnc.html?autoconnect=true&resize=scale&path=websockify"})
+
+
+async def _ws_tunnel(client: WebSocket, target_uri: str) -> None:
+    if ws_connect is None:
+        try:
+            await client.close(code=1011)
+        except Exception:
+            pass
+        return
+    try:
+        upstream = await ws_connect(target_uri)
+    except Exception:
+        try:
+            await client.close()
+        except Exception:
+            pass
+        return
+    try:
+        async def client_to_upstream():
+            while True:
+                msg = await client.receive()
+                if msg["type"] == "websocket.disconnect":
+                    return
+                data = msg.get("bytes") or msg.get("text")
+                if data is not None:
+                    await upstream.send(data)
+
+        async def upstream_to_client():
+            async for data in upstream:
+                if isinstance(data, (bytes, bytearray, memoryview)):
+                    await client.send_bytes(bytes(data))
+                else:
+                    await client.send_text(data)
+
+        task_a = asyncio.create_task(client_to_upstream())
+        task_b = asyncio.create_task(upstream_to_client())
+        done, pending = await asyncio.wait({task_a, task_b}, return_when=asyncio.FIRST_COMPLETED)
+        for task in pending:
+            task.cancel()
+    finally:
+        try:
+            await upstream.close()
+        except Exception:
+            pass
+
+
+@app.websocket("/websockify")
+async def ws_websockify(client: WebSocket):
+    await client.accept()
+    await _ws_tunnel(client, "ws://127.0.0.1:6080/websockify")
+
+
+@app.websocket("/novnc/websockify")
+async def ws_novnc_websockify(client: WebSocket):
+    await client.accept()
+    await _ws_tunnel(client, "ws://127.0.0.1:6080/websockify")
 
 
 async def push_event(payload: dict):

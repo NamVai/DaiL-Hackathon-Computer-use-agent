@@ -1,0 +1,13 @@
+# Never bake secrets, runtime state, or junk into the image.
+.git
+.env
+data/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.log
+.venv-launcher/
+dist/
+build/
+PhantomAgent.spec
+_*.txt

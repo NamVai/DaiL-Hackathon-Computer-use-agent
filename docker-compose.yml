@@ -1,5 +1,5 @@
 services:
-  computer-use:
+  agent:
     build:
       context: .
       dockerfile: sandbox_docker/Dockerfile

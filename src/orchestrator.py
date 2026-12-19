@@ -1,16 +1,21 @@
 import time
+import uuid
 from pathlib import Path
 
 from .agents.planner import Planner
 from .agents.executor import Executor
 from .agents.verifier import Verifier
 from .agents.replanner import Replanner
+from .config import get_settings
 from .memory import append_lesson, top_lessons
+from .metrics import tracker
 from .safety import STOP, check_stop
 from .sandbox.local_x11 import LocalX11Sandbox
 from .browser import Browser
 from .sensors import snapshot_workspace, compute_sensor_report
+from .skills import ensure_seed_skills
 from .state import AgentState, Event, AgentStatus, StepStatus
+from .telemetry import Tracer
 
 MAX_STEPS = 24
 MAX_REPLANS = 3
@@ -20,6 +25,7 @@ MAX_HANDOFFS = 20
 
 class Orchestrator:
     def __init__(self, sandbox=None, browser=None, planner=None, executor=None, verifier=None, replanner=None, event_callback=None):
+        ensure_seed_skills()
         self.sandbox = sandbox or LocalX11Sandbox()
         self.browser = browser or Browser()
         self.planner = planner or Planner()
@@ -28,11 +34,20 @@ class Orchestrator:
         self.replanner = replanner or Replanner()
         self.event_callback = event_callback
         self.state = None
+        self.tracer = None
         self.start_time = time.monotonic()
 
     def emit(self, role: str, tag: str, message: str, data: dict | None = None) -> None:
         if not self.state:
             return
+        summary = tracker.summary()["run"]
+        merged = dict(data or {})
+        merged.setdefault("cost_usd", round(summary["cost_usd"], 6))
+        merged.setdefault("cost_inr", round(summary["cost_inr"], 6))
+        merged.setdefault("cached_tokens", summary["cached_tokens"])
+        merged.setdefault("reasoning_tokens", summary["reasoning_tokens"])
+        merged.setdefault("avg_latency_ms", summary["avg_latency_ms"])
+        merged.setdefault("is_local", summary.get("is_local", False))
         event = Event(
             type="event",
             role=role,
@@ -41,12 +56,14 @@ class Orchestrator:
             replan_count=self.state.replan_count,
             message=message,
             elapsed_s=round(time.monotonic() - self.start_time, 3),
-            prompt_tokens=self.state.prompt_tokens,
-            completion_tokens=self.state.completion_tokens,
-            model="",
-            data=data or {},
+            prompt_tokens=summary["prompt_tokens"],
+            completion_tokens=summary["completion_tokens"],
+            model=get_settings().llm_model,
+            data=merged,
         )
         self.state.events.append(event)
+        if self.tracer is not None:
+            self.tracer.span(tag, {"role": role, "message": message[:200]})
         if self.event_callback:
             self.event_callback(event)
 
@@ -55,23 +72,28 @@ class Orchestrator:
 
     def run_task(self, task: str) -> AgentState:
         STOP.clear()
+        tracker.reset_run()
         self.start_time = time.monotonic()
-        self.state = AgentState(task=task)
+        run_id = uuid.uuid4().hex[:12]
+        self.state = AgentState(task=task, run_id=run_id)
+        self.tracer = Tracer(run_id)
         self.emit("PLANNER", "PLANNER", "Planning task")
         try:
             check_stop()
             lessons = top_lessons(task)
             self.state.plan = self.planner.plan(task, lessons)
+            self.emit("PLANNER", "PLAN", "Plan created", {"steps": [s.model_dump() for s in self.state.plan]})
         except Exception as exc:
             self.state.status = AgentStatus.failure
             self.emit("PLANNER", "SENSOR", f"Planning failed: {exc}")
+            self.emit("SYSTEM", "STATUS", "Task FAILURE", {"status": "FAILURE"})
             return self.state
 
         while self.state.current_step < len(self.state.plan) and self.state.steps_used < MAX_STEPS:
             check_stop()
             step = self.state.plan[self.state.current_step]
             step.status = StepStatus.active
-            self.emit("EXECUTOR", "EXECUTOR", f"Executing {step.description}", {"step_id": step.id})
+            self.emit("EXECUTOR", "EXECUTOR", f"Executing {step.description}", {"step_id": step.id, "status": "ACTIVE"})
             before_files = snapshot_workspace(Path.home() / "Desktop")
             before_files.update(snapshot_workspace(Path.home() / "Downloads"))
             before_screen = None
@@ -86,6 +108,7 @@ class Orchestrator:
             except RuntimeError as exc:
                 if str(exc) == "STOP":
                     self.state.status = AgentStatus.stopped
+                    self.emit("SYSTEM", "STATUS", "Task STOPPED", {"status": "STOPPED"})
                     return self.state
                 raise
 
@@ -106,6 +129,14 @@ class Orchestrator:
                 exit_code=1 if any(r["result"].get("error_code") == "EXIT_NONZERO" for r in execution["calls"]) else None,
                 stderr="\n".join(str(r["result"].get("output", "")) for r in execution["calls"]),
             )
+            # Attach zoomed click-verification crops when a verified GUI click ran.
+            for r in execution["calls"]:
+                if r["name"] == "gui_click":
+                    res = r.get("result", {})
+                    if res.get("before"):
+                        sensor.click_crop_before = res["before"]
+                    if res.get("after"):
+                        sensor.click_crop_after = res["after"]
             self.emit("SENSOR", "SENSOR", "Sensor report", sensor.model_dump())
 
             call_signature = tuple((r["name"], r["result"].get("summary", ""), r["result"].get("output", "")) for r in execution["calls"])
@@ -131,7 +162,8 @@ class Orchestrator:
                 if self.state.replan_count >= MAX_REPLANS:
                     step.status = StepStatus.fail
                     self.state.status = AgentStatus.failure
-                    self.emit("REPLANNER", "REPLANNER", "Maximum replans reached; honest failure", {"evidence": verdict.evidence})
+                    self.emit("REPLANNER", "REPLANNER", "Maximum replans reached; honest failure", {"evidence": verdict.evidence, "step_id": step.id, "status": "FAIL"})
+                    self.emit("SYSTEM", "STATUS", "Task FAILURE", {"status": "FAILURE"})
                     append_lesson(f"{step.description}: {verdict.evidence}")
                     return self.state
                 check_stop()
@@ -141,12 +173,12 @@ class Orchestrator:
                 step.status = StepStatus.replanned
                 self.state.plan = self.state.plan[:self.state.current_step] + revised
                 append_lesson(root_cause)
-                self.emit("REPLANNER", "REPLANNER", root_cause)
+                self.emit("REPLANNER", "REPLANNER", root_cause, {"step_id": step.id, "status": "REPLANNED"})
                 continue
 
             step.status = StepStatus.pass_
             self.state.current_step += 1
-            self.emit("VERIFIER", "VERIFIER", verdict.evidence, {"verdict": verdict.verdict})
+            self.emit("VERIFIER", "VERIFIER", verdict.evidence, {"verdict": verdict.verdict, "step_id": step.id, "status": "PASS"})
 
         final = self.verifier.verify(
             f"The original user task is fully completed: {task}",
@@ -158,8 +190,10 @@ class Orchestrator:
         if final.verdict == "PASS":
             self.state.status = AgentStatus.success
             self.emit("VERIFIER", "VERIFIER", "Final goal audit PASS", {"verdict": "PASS", "evidence": final.evidence})
+            self.emit("SYSTEM", "STATUS", "Task SUCCESS", {"status": "SUCCESS"})
         else:
             self.state.status = AgentStatus.failure
             self.emit("VERIFIER", "VERIFIER", "Final goal audit FAIL", {"verdict": "FAIL", "evidence": final.evidence})
+            self.emit("SYSTEM", "STATUS", "Task FAILURE", {"status": "FAILURE"})
         append_lesson(f"Task summary: {task}")
         return self.state

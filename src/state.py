@@ -33,6 +33,9 @@ class SensorReport(BaseModel):
     screenshot_changed: bool = True
     screenshot_diff_ratio: float = 1.0
     flags: list[str] = Field(default_factory=list)
+    # Zoomed click-verification crops (paths inside the container).
+    click_crop_before: str | None = None
+    click_crop_after: str | None = None
 
 
 class Verdict(BaseModel):
@@ -64,6 +67,7 @@ class AgentStatus(str, Enum):
 
 class AgentState(BaseModel):
     task: str
+    run_id: str = ""
     plan: list[PlanStep] = Field(default_factory=list)
     current_step: int = 0
     replan_count: int = 0

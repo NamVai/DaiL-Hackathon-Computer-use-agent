@@ -6,55 +6,73 @@
   <title>Phantom Agent</title>
   <link href="https://fonts.googleapis.com/css2?family=Arsenal:wght@400;700&family=Roboto+Mono:wght@400;700&display=swap" rel="stylesheet">
   <style>
-    :root { --black:#0d0d0d; --red:#d92323; --wine:#732424; --gray:#7b7b7b; --white:#fff; --plain-bg:#111; }
+    :root { --black:#0d0d0d; --red:#d92323; --wine:#732424; --gray:#7b7b7b; --white:#fff; --green:#55a95a; }
     * { box-sizing:border-box; }
     body { margin:0; height:100vh; overflow:hidden; background:var(--black); color:var(--white); font-family:Arsenal,system-ui,sans-serif; }
-    body.plain { --red:#d92323; --wine:#333; }
+    body.plain { --wine:#333; }
     .shell { display:grid; grid-template-columns:60% 40%; height:100vh; }
-    .desktop { background:#111; border-right:8px solid var(--red); min-width:0; }
+    .desktop { position:relative; background:#111; border-right:6px solid var(--red); min-width:0; }
     .desktop iframe { width:100%; height:100%; border:0; display:block; }
-    .control { position:relative; min-width:0; background:linear-gradient(135deg,var(--black) 0 82%,var(--wine)); overflow:hidden; }
-    .slash { position:absolute; width:8px; height:130%; left:-34px; top:-15%; background:var(--red); transform:rotate(12deg); }
-    header { height:74px; display:flex; align-items:center; gap:12px; padding:0 20px; border-bottom:4px solid var(--red); position:relative; }
-    h1 { margin:0; font-size:30px; text-transform:uppercase; letter-spacing:2px; transform:skew(-8deg); }
-    h1 .inverted { display:inline-block; transform:rotate(180deg) skew(8deg); color:var(--red); }
-    .controls { margin-left:auto; display:flex; gap:8px; }
-    button { border:0; color:var(--white); font-family:"Roboto Mono",monospace; font-weight:700; cursor:pointer; clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%); padding:10px 14px; background:var(--gray); }
+    .booting { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; background:#0a0a0a; color:#ffb7b7; font-family:"Roboto Mono",monospace; letter-spacing:2px; text-transform:uppercase; }
+    .booting .spin { width:34px; height:34px; border:3px solid var(--gray); border-top-color:var(--red); border-radius:50%; animation:spin 1s linear infinite; }
+    @keyframes spin { to { transform:rotate(360deg); } }
+    .control { position:relative; min-width:0; background:linear-gradient(135deg,var(--black) 0 82%,var(--wine)); display:flex; flex-direction:column; }
+    header { display:flex; align-items:center; flex-wrap:wrap; gap:10px 16px; padding:12px 18px; border-bottom:4px solid var(--red); position:relative; overflow:hidden; }
+    header::before { content:''; position:absolute; top:-50%; bottom:-50%; left:14%; width:12px; background:linear-gradient(180deg, transparent, var(--red) 18%, var(--red) 82%, transparent); opacity:.16; transform:rotate(12deg); z-index:0; pointer-events:none; }
+    .title { display:flex; align-items:center; margin:0; font-size:24px; text-transform:uppercase; letter-spacing:1.5px; line-height:1; position:relative; z-index:2; }
+    .logo { display:inline-flex; align-items:center; justify-content:center; width:32px; height:32px; background:var(--red); color:#fff; font-weight:700; transform:rotate(-6deg); margin-right:4px; box-shadow:2px 2px 0 rgba(0,0,0,.55); font-size:22px; position:relative; z-index:2; }
+    .title-text { font-weight:700; }
+    .controls { margin-left:auto; display:flex; align-items:center; flex-wrap:wrap; gap:8px; position:relative; z-index:2; }
+    .pill { font:700 11px "Roboto Mono",monospace; padding:5px 10px; border:1px solid var(--gray); background:#1a1a1a; letter-spacing:1px; }
+    .pill.online { color:#7CFC9A; border-color:#55a95a; }
+    .pill.offline { color:#ff6b6b; border-color:#ff5555; }
+    button { border:0; color:var(--white); font-family:"Roboto Mono",monospace; font-weight:700; cursor:pointer; clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%); padding:9px 13px; background:var(--gray); font-size:12px; white-space:nowrap; }
     button.primary { background:var(--red); }
-    button.stop { background:#b40000; border:2px solid #fff; font-size:18px; min-width:78px; }
+    button.ghost { background:#2a2a2a; color:#aaa; }
+    button.stop { background:#b40000; border:2px solid #fff; font-size:17px; min-width:78px; padding:8px 16px; }
     button:disabled { opacity:.55; cursor:not-allowed; }
-    .strip { display:flex; gap:6px; align-items:center; overflow-x:auto; padding:10px 20px; border-bottom:1px solid var(--gray); min-height:55px; }
-    .step { flex:none; padding:7px 10px; background:#222; clip-path:polygon(7px 0,100% 0,calc(100% - 7px) 100%,0 100%); font:700 12px "Roboto Mono",monospace; border-left:4px solid var(--gray); }
-    .step.active { border-color:#fff; } .step.PASS { border-color:#55a95a; } .step.FAIL { border-color:#ff5555; }
-    .metrics { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; padding:8px 20px; }
-    .metric { background:#191919; padding:7px; text-align:center; font:700 11px "Roboto Mono",monospace; }
-    .metric b { display:block; color:#ffb7b7; font-size:16px; }
-    .main { height:calc(100vh - 205px); display:grid; grid-template-rows:auto 1fr; padding:10px 20px 18px; }
-    .composer { display:grid; grid-template-columns:1fr auto; gap:8px; }
-    input { min-width:0; background:#151515; color:#fff; border:2px solid var(--gray); padding:11px; font:14px "Roboto Mono",monospace; }
+    .strip { display:flex; gap:6px; align-items:center; overflow-x:auto; padding:10px 18px; border-bottom:1px solid var(--gray); min-height:55px; }
+    .step { flex:none; max-width:210px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:7px 10px; background:#222; clip-path:polygon(7px 0,100% 0,calc(100% - 7px) 100%,0 100%); font:700 12px "Roboto Mono",monospace; border-left:4px solid var(--gray); }
+    .step.ACTIVE { border-color:#fff; } .step.PASS { border-color:#55a95a; } .step.FAIL { border-color:#ff5555; } .step.REPLANNED { border-color:#ff7aa2; }
+    .metrics { display:grid; grid-template-columns:repeat(7,1fr); gap:5px; padding:8px 18px; }
+    .metric { background:#191919; padding:6px 3px; text-align:center; font:700 10px "Roboto Mono",monospace; }
+    .metric b { display:block; color:#ffb7b7; font-size:12px; word-break:break-word; line-height:1.2; }
+    .metric b.cost { color:#7CFC9A; }
+    .main { flex:1; min-height:0; display:grid; grid-template-rows:auto 1fr; padding:10px 18px 18px; }
+    .composer { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    .composer input { flex:1; min-width:160px; background:#151515; color:#fff; border:2px solid var(--gray); padding:11px; font:14px "Roboto Mono",monospace; }
+    .composer select { background:#151515; color:#fff; border:2px solid var(--gray); padding:9px; font:12px "Roboto Mono",monospace; }
     .log { margin-top:10px; background:#090909; border:1px solid #3a3a3a; overflow-y:auto; padding:10px; font:12px/1.45 "Roboto Mono",monospace; }
-    .line { padding:5px 0; border-bottom:1px solid #1d1d1d; }
+    .line { padding:5px 0; border-bottom:1px solid #1d1d1d; color:#ddd; }
+    .line.error { color:#ff6b6b; }
     .role { display:inline-block; min-width:82px; color:#fff; font-weight:700; }
-    .tag-PLANNER .role{color:#78aaff}.tag-EXECUTOR .role{color:#f4c95d}.tag-VERIFIER .role{color:#67d391}.tag-REPLANNER .role{color:#ff7aa2}.tag-SENSOR .role{color:#b6a0ff}.tag-SAFETY .role{color:#ff8f60}
-    .confirm { display:none; position:absolute; left:20px; right:20px; bottom:16px; z-index:4; background:#fff; color:#111; padding:12px; font-weight:700; }
+    .tag-PLANNER .role{color:#78aaff}.tag-EXECUTOR .role{color:#f4c95d}.tag-VERIFIER .role{color:#67d391}.tag-REPLANNER .role{color:#ff7aa2}.tag-SENSOR .role{color:#b6a0ff}.tag-SAFETY .role{color:#ff8f60}.tag-STATUS .role{color:#7CFC9A}
+    .badge { display:inline-block; margin-left:6px; padding:1px 6px; font-size:10px; border:1px solid var(--gray); border-radius:2px; color:#bbb; }
+    .confirm { display:none; position:absolute; left:18px; right:18px; bottom:16px; z-index:5; background:#fff; color:#111; padding:12px; font-weight:700; }
     .confirm.show { display:flex; gap:8px; align-items:center; }
     .confirm button { color:#111; background:#ddd; }
     .confirm .approve { background:#55a95a; color:#fff; }
-    @media(max-width:900px){ .shell{grid-template-columns:55% 45%}.metrics{grid-template-columns:repeat(3,1fr)}}
+    .drawer { display:none; position:absolute; right:14px; bottom:14px; z-index:6; width:300px; max-height:60%; overflow:auto; background:#141414; border:1px solid var(--gray); padding:10px; font:11px "Roboto Mono",monospace; }
+    .drawer.show { display:block; }
+    .drawer h4 { margin:0 0 8px; color:#ffb7b7; }
+    .drawer img { width:100%; border:1px solid #333; margin:4px 0; }
+    @media(max-width:1000px){ .shell{grid-template-columns:55% 45%}.metrics{grid-template-columns:repeat(3,1fr)} }
   </style>
 </head>
 <body>
   <div class="shell">
     <section class="desktop">
-      <iframe id="vnc" title="Virtual desktop" src="http://localhost:6080/vnc.html?autoconnect=true&resize=scale"></iframe>
+      <div id="booting" class="booting"><div class="spin"></div><div>BOOTING DESKTOP...</div></div>
+      <iframe id="vnc" title="Virtual desktop" src="about:blank"></iframe>
     </section>
     <section class="control">
-      <div class="slash"></div>
       <header>
-        <h1><span class="inverted">P</span>HANTOM AGENT</h1>
+        <h1 class="title"><span class="logo">P</span><span class="title-text">HANTOM AGENT</span></h1>
         <div class="controls">
+          <span id="wsPill" class="pill offline">WS: OFFLINE</span>
           <button id="theme">Theme: P5R</button>
           <button id="reset">Reset Fixtures</button>
+          <button id="undo" title="Rollback last step">UNDO LAST</button>
           <button id="stop" class="stop">STOP</button>
         </div>
       </header>
@@ -63,15 +81,25 @@
         <div class="metric">STEPS<b id="steps">0</b></div>
         <div class="metric">REPLANS<b id="replans">0</b></div>
         <div class="metric">TIME<b id="time">0s</b></div>
-        <div class="metric">TOKENS<b id="tokens">0</b></div>
+        <div class="metric" title="in / cached / out">TOKENS<b id="tokens">0/0/0</b></div>
+        <div class="metric" title="estimated cost">COST<b id="cost" class="cost">$0.0000</b></div>
+        <div class="metric" title="average latency">LAT<b id="lat">0s</b></div>
         <div class="metric">MODEL<b id="model">-</b></div>
       </div>
       <div class="main">
         <form id="taskForm" class="composer">
           <input id="task" placeholder="Give the agent a task..." autocomplete="off">
-          <button class="primary" type="submit">EXECUTE</button>
+          <button class="primary" type="submit">SEND TASK</button>
+          <button id="voice" class="ghost" type="button" disabled>VOICE (SOON)</button>
+          <select id="bbon" title="bBoN wide scaling">
+            <option value="1">1x</option>
+            <option value="2">2x</option>
+            <option value="3">3x</option>
+          </select>
+          <button id="thumbs" class="ghost" type="button">THUMBS</button>
+          <button id="drawers" class="ghost" type="button">TRACES</button>
+          <button id="usage" class="ghost" type="button">USAGE</button>
         </form>
-        <button id="voice" disabled style="position:absolute;right:20px;bottom:72px">VOICE (SOON)</button>
         <div id="log" class="log"></div>
       </div>
       <div id="confirm" class="confirm">
@@ -79,47 +107,230 @@
         <button class="approve" data-answer="approve">Approve</button>
         <button data-answer="deny">Deny</button>
       </div>
+      <div id="drawer" class="drawer"></div>
     </section>
   </div>
   <script>
     const log = document.getElementById('log');
     const strip = document.getElementById('strip');
-    document.getElementById('vnc').src = `http://${window.location.hostname}:6080/vnc.html?autoconnect=true&resize=scale`;
-    let start = Date.now();
-    const addLine = (event) => {
-      const line = document.createElement('div');
-      line.className = 'line tag-' + (event.tag || event.role);
-      line.innerHTML = '<span class="role">[' + (event.role || 'SYSTEM') + ']</span> ' +
-        (event.message || '').replace(/[<&]/g, c => c === '<' ? '&lt;' : '&amp;');
-      log.prepend(line);
-      document.getElementById('steps').textContent = event.step || 0;
-      document.getElementById('replans').textContent = event.replan_count || 0;
-      document.getElementById('tokens').textContent = (event.prompt_tokens || 0) + (event.completion_tokens || 0);
-      document.getElementById('model').textContent = event.model || '-';
-      if (event.tag === 'SAFETY') document.getElementById('confirm').classList.add('show');
+    const stepsEl = document.getElementById('steps');
+    const replansEl = document.getElementById('replans');
+    const timeEl = document.getElementById('time');
+    const tokensEl = document.getElementById('tokens');
+    const costEl = document.getElementById('cost');
+    const latEl = document.getElementById('lat');
+    const modelEl = document.getElementById('model');
+    const wsPill = document.getElementById('wsPill');
+    const booting = document.getElementById('booting');
+    const vnc = document.getElementById('vnc');
+    const drawer = document.getElementById('drawer');
+
+    let running = false;
+    let timerStart = 0;
+    let iframeMounted = false;
+    let stepMap = {};
+    let lastThumbs = {};
+
+    const escapeHtml = s => String(s).replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
+    const fmtNum = n => { n = Math.round(Number(n) || 0); return n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n); };
+    const fmtCost = (usd, isLocal) => (isLocal ? 'LOCAL $0.00' : '$' + (Number(usd) || 0).toFixed(4));
+    const fmtLat = ms => { const s = (Number(ms) || 0) / 1000; return (s >= 10 ? s.toFixed(0) : s.toFixed(1)) + 's'; };
+
+    const setWsPill = ok => {
+      wsPill.className = 'pill ' + (ok ? 'online' : 'offline');
+      wsPill.textContent = ok ? 'WS: LIVE' : 'WS: OFFLINE';
     };
-    setInterval(() => document.getElementById('time').textContent = Math.floor((Date.now()-start)/1000)+'s', 1000);
-    const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const socket = new WebSocket(`${wsProtocol}//${window.location.host}/ws`);
-    socket.onmessage = e => addLine(JSON.parse(e.data));
-    socket.onclose = () => setTimeout(() => location.reload(), 1500);
+
+    const errorLine = msg => {
+      const line = document.createElement('div');
+      line.className = 'line error';
+      line.innerHTML = '<span class="role">[ERROR]</span> ' + escapeHtml(msg);
+      log.prepend(line);
+    };
+
+    const renderPlan = steps => {
+      strip.innerHTML = '';
+      stepMap = {};
+      (steps || []).forEach(s => {
+        const el = document.createElement('div');
+        el.className = 'step PENDING';
+        el.textContent = s.id + ': ' + (s.description || '');
+        el.title = s.description || '';
+        strip.appendChild(el);
+        stepMap[s.id] = el;
+      });
+    };
+
+    const updateStep = (id, status) => {
+      const el = stepMap[id];
+      if (!el) return;
+      el.className = 'step ' + (status || 'PENDING');
+    };
+
+    const addLine = event => {
+      const tag = event.tag || event.role || 'SYSTEM';
+      const line = document.createElement('div');
+      line.className = 'line tag-' + tag;
+      let html = '<span class="role">[' + escapeHtml(event.role || 'SYSTEM') + ']</span> ' + escapeHtml(event.message || '');
+      if (event.tag === 'VERIFIER' && event.data && event.data.verdict) {
+        html += '<span class="badge">' + escapeHtml(event.data.verdict) + '</span>';
+      }
+      line.innerHTML = html;
+      log.prepend(line);
+      stepsEl.textContent = event.step || 0;
+      replansEl.textContent = event.replan_count || 0;
+      const d = event.data || {};
+      tokensEl.textContent = fmtNum(event.prompt_tokens) + '/' + fmtNum(d.cached_tokens || 0) + '/' + fmtNum(event.completion_tokens);
+      if (d.cost_usd !== undefined) costEl.textContent = fmtCost(d.cost_usd, d.is_local);
+      if (d.avg_latency_ms !== undefined) latEl.textContent = fmtLat(d.avg_latency_ms);
+      if (event.model) modelEl.textContent = event.model;
+      if (event.tag === 'SAFETY') document.getElementById('confirm').classList.add('show');
+      if (event.tag === 'PLAN' && event.data && event.data.steps) renderPlan(event.data.steps);
+      if (event.data && event.data.step_id) updateStep(event.data.step_id, event.data.status);
+      if (event.tag === 'SENSOR' && event.data) {
+        if (event.data.click_crop_before || event.data.click_crop_after) {
+          lastThumbs = { before: event.data.click_crop_before, after: event.data.click_crop_after };
+        }
+      }
+      if (event.tag === 'STATUS') {
+        running = false;
+        errorLine('Task ' + (event.data && event.data.status ? event.data.status : 'ended'));
+      }
+    };
+
+    setInterval(() => {
+      if (running) timeEl.textContent = Math.floor((Date.now() - timerStart) / 1000) + 's';
+    }, 250);
+
+    const connectWS = () => {
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const socket = new WebSocket(`${proto}//${window.location.host}/ws`);
+      socket.onopen = () => setWsPill(true);
+      socket.onmessage = e => {
+        try { addLine(JSON.parse(e.data)); } catch (err) { errorLine('Bad WS message: ' + err.message); }
+      };
+      socket.onerror = () => setWsPill(false);
+      socket.onclose = () => {
+        setWsPill(false);
+        errorLine('WebSocket disconnected — retrying in 2s');
+        setTimeout(connectWS, 2000);
+      };
+    };
+    connectWS();
+
+    const showBooting = () => { booting.style.display = 'flex'; };
+    const hideBooting = () => { booting.style.display = 'none'; };
+
+    const mountIframe = () => {
+      if (iframeMounted) return;
+      iframeMounted = true;
+      hideBooting();
+      vnc.src = '/novnc/vnc.html?autoconnect=true&resize=scale&path=websockify';
+    };
+
+    const pollHealth = async () => {
+      try {
+        const r = await fetch('/api/health');
+        if (!r.ok) { errorLine('Health check HTTP ' + r.status); showBooting(); return; }
+        const h = await r.json();
+        modelEl.textContent = h.active_model || '-';
+        if (h.novnc_ok) mountIframe(); else showBooting();
+      } catch (err) {
+        errorLine('Health check failed: ' + err.message);
+        showBooting();
+      }
+    };
+    pollHealth();
+    setInterval(pollHealth, 2000);
     document.getElementById('taskForm').addEventListener('submit', async e => {
       e.preventDefault();
       const task = document.getElementById('task').value.trim();
       if (!task) return;
-      start = Date.now();
+      const bbon = document.getElementById('bbon').value;
+      running = true;
+      timerStart = Date.now();
+      timeEl.textContent = '0s';
       strip.innerHTML = '';
       log.innerHTML = '';
-      await fetch('/api/task', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({task})});
+      try {
+        const r = await fetch('/api/task', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({task, parallel_n: parseInt(bbon, 10)})});
+        if (!r.ok) { errorLine('Task start HTTP ' + r.status); running = false; }
+      } catch (err) { errorLine('Task start failed: ' + err.message); running = false; }
     });
-    document.getElementById('stop').addEventListener('click', () => fetch('/api/stop', {method:'POST'}));
-    document.getElementById('reset').addEventListener('click', () => fetch('/api/reset-fixtures', {method:'POST'}));
+    document.getElementById('stop').addEventListener('click', async () => {
+      try { await fetch('/api/stop', {method:'POST'}); } catch (err) { errorLine('Stop failed: ' + err.message); }
+    });
+    document.getElementById('reset').addEventListener('click', async () => {
+      try {
+        const r = await fetch('/api/reset-fixtures', {method:'POST'});
+        if (!r.ok) errorLine('Reset fixtures HTTP ' + r.status);
+      } catch (err) { errorLine('Reset failed: ' + err.message); }
+    });
+    document.getElementById('undo').addEventListener('click', async () => {
+      try {
+        const r = await fetch('/api/rollback', {method:'POST'});
+        const data = await r.json().catch(() => ({}));
+        errorLine('Rollback: ' + (data.summary || data.error || r.status));
+      } catch (err) { errorLine('Rollback failed: ' + err.message); }
+    });
     document.getElementById('theme').addEventListener('click', e => {
       document.body.classList.toggle('plain');
       e.currentTarget.textContent = document.body.classList.contains('plain') ? 'Theme: Plain' : 'Theme: P5R';
     });
+    document.getElementById('voice').addEventListener('click', async () => {
+      try { await fetch('/api/transcribe', {method:'POST'}); } catch (err) { errorLine('Transcribe failed: ' + err.message); }
+    });
+    document.getElementById('thumbs').addEventListener('click', () => {
+      const base = name => name ? name.split('/').pop() : null;
+      const b = base(lastThumbs.before), a = base(lastThumbs.after);
+      let html = '<h4>CLICK DIFF</h4>';
+      if (!b && !a) html += '<div>No verified click crops yet.</div>';
+      if (b) html += '<div>BEFORE</div><img src="/api/screenshot/' + encodeURIComponent(b) + '">';
+      if (a) html += '<div>AFTER</div><img src="/api/screenshot/' + encodeURIComponent(a) + '">';
+      drawer.innerHTML = html;
+      drawer.classList.toggle('show');
+    });
+    document.getElementById('drawers').addEventListener('click', async () => {
+      try {
+        const [t, s] = await Promise.all([fetch('/api/traces'), fetch('/api/skills')]);
+        const traces = await t.json(), skills = await s.json();
+        let html = '<h4>TRACES</h4>';
+        (traces.traces || []).slice(0, 8).forEach(tr => { html += '<div>' + escapeHtml(tr.run_id) + ' (' + tr.size + 'b)</div>'; });
+        html += '<h4>SKILLS</h4>';
+        (skills.skills || []).forEach(sk => { html += '<div>' + escapeHtml(sk.slug) + ' — ' + escapeHtml(sk.title) + '</div>'; });
+        if (!(skills.skills || []).length) html += '<div>No skills seeded.</div>';
+        drawer.innerHTML = html;
+        drawer.classList.toggle('show');
+      } catch (err) { errorLine('Drawer fetch failed: ' + err.message); }
+    });
+    document.getElementById('usage').addEventListener('click', async () => {
+      try {
+        const r = await fetch('/api/usage');
+        const u = await r.json();
+        const sess = u.session || {};
+        let html = '<h4>USAGE LOG</h4><table style="width:100%;border-collapse:collapse">';
+        html += '<tr style="color:#7b7b7b"><td>Task</td><td>Status</td><td>Steps</td><td>Time</td><td>Tok in/out</td><td>Cost</td></tr>';
+        (u.recent || []).forEach(row => {
+          html += '<tr style="border-top:1px solid #333">' +
+            '<td>' + escapeHtml((row.task || '').slice(0, 22)) + '</td>' +
+            '<td>' + escapeHtml(row.status || '') + '</td>' +
+            '<td>' + (row.steps || 0) + '</td>' +
+            '<td>' + (row.elapsed_s || 0) + 's</td>' +
+            '<td>' + fmtNum(row.prompt_tokens) + '/' + fmtNum(row.completion_tokens) + '</td>' +
+            '<td>$' + (Number(row.est_cost_usd) || 0).toFixed(4) + '</td></tr>';
+        });
+        if (!(u.recent || []).length) html += '<tr><td colspan="6">No completed runs yet.</td></tr>';
+        html += '</table><h4>SESSION TOTAL</h4><div>calls ' + (sess.calls || 0) +
+          ' · tokens ' + fmtNum(sess.prompt_tokens) + '/' + fmtNum(sess.completion_tokens) +
+          ' · cost $' + (Number(sess.cost_usd) || 0).toFixed(4) + ' (₹' + (Number(sess.cost_inr) || 0).toFixed(2) + ')</div>';
+        drawer.innerHTML = html;
+        drawer.classList.toggle('show');
+      } catch (err) { errorLine('Usage fetch failed: ' + err.message); }
+    });
     document.querySelectorAll('#confirm button').forEach(button => button.addEventListener('click', async e => {
-      await fetch('/api/confirm', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({approved:e.currentTarget.dataset.answer==='approve'})});
+      try {
+        await fetch('/api/confirm', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({approved:e.currentTarget.dataset.answer==='approve'})});
+      } catch (err) { errorLine('Confirm failed: ' + err.message); }
       document.getElementById('confirm').classList.remove('show');
     }));
   </script>
