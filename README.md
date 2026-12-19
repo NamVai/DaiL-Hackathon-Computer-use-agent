@@ -90,7 +90,7 @@ Every tool call is reviewed by a dedicated **Guardian** reasoning-safety agent (
 
 Every container start (`docker compose up --build -d`, `docker compose restart agent`) wipes the previous runtime state — `data/usage_log.jsonl` (history), `data/memory.jsonl` (lessons), `data/session.json`, `data/traces/`, `data/skills/` (re-seeded) — and re-seeds the fixtures, so a new code run never shows old information. Set `KEEP_STATE=1` in the environment to preserve history across restarts.
 
-The native Phantom Agent app (VM desktop) shows a **user-facing chat**: the task, `… working on it`, then `✔ Task complete` / `✖ Task failed — check HISTORY for details` / `■ Task stopped` (or `⚠ Needs your approval — press Approve or Deny`). Internal PLANNER / EXECUTOR / VERIFIER / REPLANNER / SENSOR details are hidden; the **HISTORY** tab has the run list (status, time, tokens, cost) and the **SCREEN** tab the live screenshot. A **CLEAR** button empties the chat.
+The native Phantom Agent app (VM desktop) shows a **user-facing chat**: the task, `… working on it`, then `✔ Task complete` / `✖ Task failed — check HISTORY for details` / `■ Task stopped` (or `⚠ Needs your approval — press Approve or Deny`). Internal PLANNER / EXECUTOR / VERIFIER / REPLANNER / SENSOR details are hidden; the **ACTIVITY** tab is the visual step log (each action with the screenshot captured at that moment — click an entry to view it, SNAP saves the screen to the Desktop); the **HISTORY** tab has the run list (status, time, tokens, cost). A **CLEAR** button empties the chat, and **STOP** (header + next to SEND) cancels the running task.
 
 ## Checkpoints
 

@@ -83,7 +83,7 @@ class PhantomApp:
     def __init__(self, root):
         self.root = root
         root.title("Phantom Agent")
-        root.geometry("620x900")
+        root.geometry("600x740+0+0")
         root.configure(bg=BG)
         self.state = "idle"
         self.seen = 0
@@ -92,6 +92,7 @@ class PhantomApp:
         self.screen_img = None
         self._screen_busy = False
         self._tick = 0
+        self.action_shots = []
         self._build()
         self.refresh_history()
 
@@ -114,6 +115,28 @@ class PhantomApp:
                                 font=("TkFixedFont", 9, "bold"), anchor="w")
         self.metrics.pack(fill="x", padx=16, pady=(0, 4))
 
+        # Bottom controls are packed first (side="bottom") so the expanding notebook can
+        # never push them off the window.
+        opts = tk.Frame(self.root, bg=BG)
+        opts.pack(side="bottom", fill="x", padx=14, pady=(0, 10))
+        tk.Checkbutton(opts, text="Speak replies", variable=self.speaking, bg=BG, fg=GRAY,
+                       selectcolor=BG, activebackground=BG, activeforeground=FG).pack(side="left")
+        tk.Button(opts, text="Approve", bg="#163d16", fg="#9cff9c", relief="flat", command=self.approve).pack(side="left", padx=(10, 0))
+        tk.Button(opts, text="Deny", bg="#3d1616", fg="#ff9c9c", relief="flat", command=self.deny).pack(side="left", padx=(6, 0))
+        tk.Button(opts, text="Mute system audio", bg="#222222", fg=GRAY, relief="flat",
+                  command=self.toggle_mute).pack(side="right")
+
+        bar = tk.Frame(self.root, bg=BG)
+        bar.pack(side="bottom", fill="x", padx=14, pady=10)
+        self.entry = tk.Entry(bar, bg="#151515", fg=FG, insertbackground=FG, font=("TkFixedFont", 12), relief="flat")
+        self.entry.pack(side="left", fill="x", expand=True, ipady=8)
+        self.entry.bind("<Return>", lambda e: self.send())
+        tk.Button(bar, text="SEND", bg=RED, fg=FG, relief="flat", padx=14, command=self.send).pack(side="left", padx=(8, 0))
+        tk.Button(bar, text="■ STOP", bg="#b40000", fg=FG, relief="flat", padx=10,
+                  font=("TkDefaultFont", 9, "bold"), command=self.stop_task).pack(side="left", padx=(6, 0))
+        self.mic = tk.Button(bar, text="MIC", bg="#333333", fg=FG, relief="flat", padx=10, command=self.toggle_mic)
+        self.mic.pack(side="left", padx=(6, 0))
+
         self.tabs = ttk.Notebook(self.root)
         self.tabs.pack(fill="both", expand=True, padx=14)
 
@@ -127,6 +150,24 @@ class PhantomApp:
         self.chat.pack(fill="both", expand=True)
         self.tabs.add(chat_tab, text="CHAT")
 
+        act_tab = tk.Frame(self.tabs, bg="#080808")
+        self.activity_caption = tk.Label(act_tab, text="No actions yet — send a task to watch it work.",
+                                         bg="#080808", fg="#ffb7b7", font=("TkFixedFont", 9, "bold"), anchor="w")
+        self.activity_caption.pack(fill="x", padx=6, pady=(4, 2))
+        self.screen_label = tk.Label(act_tab, bg="#000000", fg=GRAY, text="(no screenshot yet)",
+                                     font=("TkFixedFont", 10))
+        self.screen_label.pack(fill="both", expand=True)
+        scr_row = tk.Frame(act_tab, bg="#080808")
+        scr_row.pack(fill="x")
+        tk.Button(scr_row, text="SNAP (save to Desktop)", bg="#2a2a2a", fg="#cccccc", relief="flat", padx=10,
+                  command=self.snap).pack(side="right", pady=(4, 2))
+        self.activity_list = tk.Listbox(act_tab, height=5, bg="#101010", fg="#dddddd", font=("TkFixedFont", 9),
+                                        selectbackground="#d92323", selectforeground="#ffffff", relief="flat",
+                                        highlightthickness=0)
+        self.activity_list.pack(fill="x", padx=4, pady=(0, 4))
+        self.activity_list.bind("<<ListboxSelect>>", self._on_activity_select)
+        self.tabs.add(act_tab, text="ACTIVITY")
+
         hist_tab = tk.Frame(self.tabs, bg="#080808")
         self.hist = tk.Text(hist_tab, bg="#080808", fg="#dddddd", font=("TkFixedFont", 10), wrap="word",
                             relief="flat", padx=10, pady=8, state="disabled")
@@ -134,34 +175,6 @@ class PhantomApp:
         tk.Button(hist_tab, text="REFRESH", bg="#2a2a2a", fg="#cccccc", relief="flat", padx=10,
                   command=self.refresh_history).pack(anchor="e", pady=(0, 6))
         self.tabs.add(hist_tab, text="HISTORY")
-
-        scr_tab = tk.Frame(self.tabs, bg="#080808")
-        self.screen_label = tk.Label(scr_tab, bg="#000000", fg=GRAY, text="(no screenshot yet)",
-                                     font=("TkFixedFont", 10))
-        self.screen_label.pack(fill="both", expand=True)
-        scr_row = tk.Frame(scr_tab, bg="#080808")
-        scr_row.pack(fill="x")
-        tk.Button(scr_row, text="SNAP (save to Desktop)", bg="#2a2a2a", fg="#cccccc", relief="flat", padx=10,
-                  command=self.snap).pack(side="right", pady=(4, 6))
-        self.tabs.add(scr_tab, text="SCREEN")
-
-        bar = tk.Frame(self.root, bg=BG)
-        bar.pack(fill="x", padx=14, pady=10)
-        self.entry = tk.Entry(bar, bg="#151515", fg=FG, insertbackground=FG, font=("TkFixedFont", 12), relief="flat")
-        self.entry.pack(side="left", fill="x", expand=True, ipady=8)
-        self.entry.bind("<Return>", lambda e: self.send())
-        tk.Button(bar, text="SEND", bg=RED, fg=FG, relief="flat", padx=14, command=self.send).pack(side="left", padx=(8, 0))
-        self.mic = tk.Button(bar, text="MIC", bg="#333333", fg=FG, relief="flat", padx=10, command=self.toggle_mic)
-        self.mic.pack(side="left", padx=(6, 0))
-
-        opts = tk.Frame(self.root, bg=BG)
-        opts.pack(fill="x", padx=14, pady=(0, 10))
-        tk.Checkbutton(opts, text="Speak replies", variable=self.speaking, bg=BG, fg=GRAY,
-                       selectcolor=BG, activebackground=BG, activeforeground=FG).pack(side="left")
-        tk.Button(opts, text="Approve", bg="#163d16", fg="#9cff9c", relief="flat", command=self.approve).pack(side="left", padx=(10, 0))
-        tk.Button(opts, text="Deny", bg="#3d1616", fg="#ff9c9c", relief="flat", command=self.deny).pack(side="left", padx=(6, 0))
-        tk.Button(opts, text="Mute system audio", bg="#222222", fg=GRAY, relief="flat",
-                  command=self.toggle_mute).pack(side="right")
 
     # ---- mascot animation ----
     def _draw_mascot(self):
@@ -253,8 +266,7 @@ class PhantomApp:
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _show_screen(self, img_bytes):
-        self._screen_busy = False
+    def _show_shot(self, img_bytes):
         if not img_bytes:
             return
         try:
@@ -266,13 +278,81 @@ class PhantomApp:
         except Exception as exc:
             self.screen_label.config(text=f"screenshot preview error: {exc}")
 
+    def _show_screen(self, img_bytes):
+        self._screen_busy = False
+        if not img_bytes:
+            return
+        try:
+            sel = self.activity_list.curselection()
+        except Exception:
+            sel = ()
+        newest = len(self.action_shots) - 1
+        if sel and int(sel[0]) != newest:
+            return  # the user is inspecting an older action
+        if newest >= 0:
+            self.action_shots[newest] = img_bytes
+        self._show_shot(img_bytes)
+
+    # ---- visual activity log: one screenshot per action ----
+    def _add_action(self, text):
+        text = " ".join(str(text or "").split())
+        if not text:
+            return
+        idx = len(self.action_shots)
+        self.action_shots.append(None)
+        try:
+            self.activity_list.insert("end", f"{idx + 1}. {text[:90]}")
+            self.activity_list.selection_clear(0, "end")
+            self.activity_list.selection_set("end")
+            self.activity_list.see("end")
+        except Exception:
+            pass
+        try:
+            self.activity_caption.config(text=f"▶ {idx + 1}. {text[:120]}")
+        except Exception:
+            pass
+        threading.Thread(target=self._grab_shot, args=(idx,), daemon=True).start()
+
+    def _grab_shot(self, idx):
+        try:
+            with urllib.request.urlopen(f"{API}/api/screen?ts={int(time.time() * 1000)}", timeout=6) as resp:
+                data = resp.read()
+            self.root.after(0, lambda: self._store_shot(idx, data))
+        except Exception:
+            pass
+
+    def _store_shot(self, idx, data):
+        if 0 <= idx < len(self.action_shots):
+            self.action_shots[idx] = data
+        try:
+            sel = self.activity_list.curselection()
+        except Exception:
+            sel = ()
+        if sel and int(sel[0]) == idx:
+            self._show_shot(data)
+
+    def _on_activity_select(self, _evt=None):
+        try:
+            sel = self.activity_list.curselection()
+        except Exception:
+            sel = ()
+        if not sel:
+            return
+        idx = int(sel[0])
+        if 0 <= idx < len(self.action_shots) and self.action_shots[idx]:
+            self._show_shot(self.action_shots[idx])
+        try:
+            self.activity_caption.config(text=f"⏪ {self.activity_list.get(idx)}")
+        except Exception:
+            pass
+
     def snap(self):
         def worker():
             try:
                 urllib.request.urlopen(f"{API}/api/screen?save=1", timeout=8).read()
-                self.root.after(0, lambda: self._append("[SNAP] screenshot saved to Desktop"))
+                self.root.after(0, lambda: self._append("✔ Screenshot saved to Desktop"))
             except Exception as exc:
-                self.root.after(0, lambda: self._append(f"[SNAP] failed: {exc}"))
+                self.root.after(0, lambda: self._append(f"✖ Screenshot failed: {exc}"))
             self.refresh_screen()
 
         threading.Thread(target=worker, daemon=True).start()
@@ -303,6 +383,8 @@ class PhantomApp:
                     self.set_state("think")
                 elif tag == "EXECUTOR":
                     self.set_state("tool")
+                    if d.get("status") == "ACTIVE":
+                        self._add_action(ev.get("message", ""))
                 elif tag == "REPLANNER":
                     self.set_state("error")
                 elif tag == "SAFETY":
@@ -319,7 +401,7 @@ class PhantomApp:
             self.seen = len(events)
         self._tick += 1
         try:
-            on_screen_tab = self.tabs.index(self.tabs.select()) == 2
+            on_screen_tab = self.tabs.index(self.tabs.select()) == 1
         except Exception:
             on_screen_tab = False
         if on_screen_tab and self._tick % 5 == 0:
@@ -375,16 +457,16 @@ class PhantomApp:
 
     def stop_task(self):
         api_post("/api/stop", {})
-        self._append("[STOP] requested")
+        self._append("■ Stopping…")
         self.set_state("idle")
 
     def approve(self):
         api_post("/api/confirm", {"approved": True})
-        self._append("[CONFIRM] approved")
+        self._append("✔ Approved")
 
     def deny(self):
         api_post("/api/confirm", {"approved": False})
-        self._append("[CONFIRM] denied")
+        self._append("✖ Denied")
 
     def toggle_mute(self):
         res = api_post("/api/audio/mute", {"mute": None}) or {}

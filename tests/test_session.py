@@ -19,6 +19,17 @@ def test_parse_arithmetic_words_and_compound():
     assert _parse_arithmetic("20 divided by 4") == "20 / 4"
 
 
+def test_parse_arithmetic_symbols_and_work_out():
+    assert _parse_arithmetic("work out 17 × 23") == "17 * 23"
+    assert _parse_arithmetic("17 x 23") == "17 * 23"
+    assert _parse_arithmetic("20 ÷ 4") == "20 / 4"
+
+
+def test_fast_open_and_type_work_out():
+    from src.orchestrator import _fast_open_and_type
+    assert _fast_open_and_type("Open the calculator and work out 17 × 23.") == ("calculator", "17 * 23")
+
+
 def test_fast_open_and_type():
     from src.orchestrator import _fast_open_and_type
     assert _fast_open_and_type("open calculator and type 2+2") == ("calculator", "2+2")

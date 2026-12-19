@@ -150,6 +150,16 @@ NEXT ACTION: Initialize git and verify CP0 files.
 - [x] Tests: `tests/test_native_chat.py` (2 tests) → full suite **65 passed**
 - NEXT ACTION: verify restart wipes state + clean chat, commit CP12.
 
+## CP13 - Stop button fix, visual ACTIVITY log, rubric hardening
+- [x] STOP button was being clipped: the Tk window was `620x900` on a 1280x800 VM screen, so the top bar (PHANTOM AGENT / STOP) sat off-screen. Now `600x740+0+0` **and** a second `■ STOP` button right next to SEND.
+- [x] Replaced the SCREEN tab with **ACTIVITY** (visual step log): every executor action ("Executing …") is listed with the screenshot captured at that moment; click an entry to view its screenshot; the newest entry follows the live screen while the tab is open; SNAP button kept.
+- [x] Calculator fast-path: "work out 17 × 23" (work out / figure out / solve prefixes; × ÷ x − symbols); bare arithmetic now opens the calculator and types instead of going to the LLM.
+- [x] Executor prompt: "read the header line or README first and use the exact column names — never guess them."
+- [x] Rubric check (Required: free-text task via CLI/UI; multi-step on a real system; observes screen/DOM/terminal; readable step log; reports success/failure; no hard-wired script per task. Bonus: multi-program; error recovery; asks before irreversible; fast/lean; learns) — all covered; the readable step log is the ACTIVITY tab (chat stays user-facing only), and unseen tasks go through the general planner/executor/verifier/replanner path.
+- Live check (CP13): app window 600x740+0+0 shows header **STOP**, tabs CHAT | ACTIVITY | HISTORY, and SEND / ■ STOP / MIC + Approve/Deny all on-screen; `Open the calculator and work out 17 x 23.` → **SUCCESS 1.97s / 0 tokens**, calculator shows **391**, ACTIVITY tab lists "1. Opening calculator and typing 17 * 23" with the captured screenshot.
+- Tests: **67 passed** (`test_parse_arithmetic_symbols_and_work_out`, `test_fast_open_and_type_work_out`).
+- NEXT ACTION: commit CP13 (done).
+
 ## Task List (backlog)
 - [x] Dummy data in a folder for Python analysis tasks (CP11)
 - [ ] Live-test a general analysis task end-to-end ("go through match_results.csv and tell me the top scoring team")

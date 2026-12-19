@@ -59,7 +59,8 @@ def _fast_open_app(task: str) -> str | None:
 
 
 _STRIP_PREFIX_RE = re.compile(
-    r"^(?:and|then|please|now|ok|okay|so|what(?:'s| is)|can you|could you|calculate|compute|eval|type|enter)\b[\s,:]*",
+    r"^(?:and|then|please|now|ok|okay|so|what(?:'s| is)|can you|could you|calculate|compute|eval|type|enter|"
+    r"work\s*out|figure\s*out|solve)\b[\s,:]*",
     re.IGNORECASE,
 )
 _EXPR_BODY_RE = re.compile(r"^[-+*/()0-9.\s]+$")
@@ -75,6 +76,8 @@ _OP_WORDS = {
     "plus": "+", "add": "+", "minus": "-", "subtract": "-",
     "times": "*", "multiply": "*", "multiplied": "*",
     "divide": "/", "divided": "/", "over": "/",
+    # common symbols / letter forms ("17 × 23", "17 x 23", "20 ÷ 4")
+    "×": "*", "x": "*", "✕": "*", "·": "*", "÷": "/", "−": "-", "–": "-",
 }
 
 
@@ -649,8 +652,10 @@ class Orchestrator:
         if describe_question is not None:
             return self._run_describe_screen(describe_question)
         expr = _parse_arithmetic(task)
-        if expr and session.last_app == "calculator":
-            return self._run_calc_followup(expr)
+        if expr:
+            if session.last_app == "calculator":
+                return self._run_calc_followup(expr)
+            return self._run_open_and_type("calculator", expr)
         self.emit("PLANNER", "PLANNER", "Planning task")
         try:
             check_stop()

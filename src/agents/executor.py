@@ -55,6 +55,7 @@ class Executor:
             "Use run_shell for simple file/text tasks, run_python_batch for PDF/CSV/DOCX, "
             "browser_action for web pages, gui_* for mouse/keyboard. Keep commands simple and deterministic.\n"
             "Reason before each action: state the goal, choose the smallest tool call that achieves it, and verify the result in its output. "
+            "For data files, read the header line or README first and use the exact column names — never guess them. "
             "A Guardian safety agent reviews every tool call: if a result carries SECURITY_BLOCKED or NEEDS_CONFIRMATION, "
             "do NOT retry the same action by another route — report the block in step_done and stop."
         )
