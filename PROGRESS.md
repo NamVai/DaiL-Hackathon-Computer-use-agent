@@ -61,4 +61,13 @@
 - Verification: `python -m pytest -v` => **9 passed**
 - NEXT ACTION: Implement CP7 operational scripts, README, and full final verification.
 
+## CP7 - Operational Scripts, README & End-to-End Verification
+- [x] Reset, verification, and smoke-task scripts
+- [x] README setup, provider, Docker, test, and resume instructions
+- [x] Final compile and test verification
+- Created/modified: scripts/reset_fixtures.py, scripts/verify_all.py, scripts/run_smoke_tasks.py, README.md
+- Verification: all project `.py` files compiled; `python -m pytest -v` => **9 passed**; `docker compose config` passed; TODO grep returned no matches; `.env.example` contained no real API key patterns
+- Live environment blockers: no reachable Ollama endpoint during CP2 smoke test; full container/Desktop services require Docker and a local model endpoint
+- NEXT ACTION: `READY_FOR_TEST`
+
 NEXT ACTION: Initialize git and verify CP0 files.
