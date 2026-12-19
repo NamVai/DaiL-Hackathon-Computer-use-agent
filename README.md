@@ -228,3 +228,5 @@ Resume work by reading `AGENTS.md`, `PLAN.md`, and `PROGRESS.md` first. `PROGRES
 - Screenshots: `GET /api/screen` (live PNG, `?save=1` saves to ~/Desktop), UI **SNAP** button, and the task phrase "take a screenshot as bob.png".
 - `bBoN` (`2x`/`3x`) and the SOTA `research_sota.py` live pass require a working DeepSeek API key.
 
+#   D a i L - H a c k a t h o n - C o m p u t e r - u s e - a g e n t  
+ 
