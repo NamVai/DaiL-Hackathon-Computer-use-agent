@@ -143,6 +143,13 @@ NEXT ACTION: Initialize git and verify CP0 files.
 - Honest status: datasets + skill + tool-output surfacing + verifier/sensor/guardian fixes are in place and tested (63 passed); a general analysis task can still end FAILURE if the model writes a wrong script or the verifier returns no verdict. Follow-up (backlog): make the analysis path reliable (e.g. better executor prompt guidance to read README/header first, or a small deterministic "read csv → compute" helper the executor can call).
 - NEXT ACTION: commit CP11.
 
+## CP12 - Fresh state on every start; clean chat + CLEAR button
+- [x] `sandbox_docker/entrypoint.sh`: on every container start wipes `data/usage_log.jsonl`, `data/memory.jsonl`, `data/session.json`, `data/traces/`, `data/skills/`, the `.fixtures_seeded` marker and `/tmp/agent-*.png` → each new code run starts with no old history/lessons/session. `KEEP_STATE=1` preserves them.
+- [x] Native Phantom app chat is user-facing only (`chat_line_for()` in `desktop_app/phantom_app.py`): shows the task (`> task`), `… working on it`, then `✔ Task complete` / `✖ Task failed — check HISTORY for details` / `■ Task stopped`, or `⚠ Needs your approval — press Approve or Deny`. Internal PLANNER / EXECUTOR / TOOL / VERIFIER / REPLANNER / SENSOR events are hidden from the chat (mascot state still reacts).
+- [x] **CLEAR** button in the CHAT tab clears the chat history (`clear_chat()`).
+- [x] Tests: `tests/test_native_chat.py` (2 tests) → full suite **65 passed**
+- NEXT ACTION: verify restart wipes state + clean chat, commit CP12.
+
 ## Task List (backlog)
 - [x] Dummy data in a folder for Python analysis tasks (CP11)
 - [ ] Live-test a general analysis task end-to-end ("go through match_results.csv and tell me the top scoring team")

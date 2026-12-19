@@ -55,6 +55,30 @@ def api_post(path, payload=None, raw=None, content_type="application/json"):
         return {"ok": False, "error": str(exc)}
 
 
+def chat_line_for(ev: dict) -> str | None:
+    """User-facing chat line for a backend event.
+
+    The chat only shows what the user cares about: the task they asked for,
+    that it is in progress, and whether it completed / failed / stopped (or
+    needs approval). Internal agent chatter (PLANNER / EXECUTOR / VERIFIER /
+    REPLANNER / SENSOR / TOOL details) is hidden -> returns None.
+    """
+    tag = str(ev.get("tag") or ev.get("role") or "")
+    data = ev.get("data") or {}
+    if tag == "STATUS":
+        st = str(data.get("status", "")).upper()
+        if st == "SUCCESS":
+            return "✔ Task complete"
+        if st == "FAILURE":
+            return "✖ Task failed — check HISTORY for details"
+        if st == "STOPPED":
+            return "■ Task stopped"
+        return f"Status: {st or 'ended'}"
+    if tag == "SAFETY":
+        return "⚠ Needs your approval — press Approve or Deny"
+    return None
+
+
 class PhantomApp:
     def __init__(self, root):
         self.root = root
@@ -94,6 +118,10 @@ class PhantomApp:
         self.tabs.pack(fill="both", expand=True, padx=14)
 
         chat_tab = tk.Frame(self.tabs, bg="#080808")
+        chat_bar = tk.Frame(chat_tab, bg="#080808")
+        chat_bar.pack(fill="x")
+        tk.Button(chat_bar, text="CLEAR", bg="#2a2a2a", fg="#cccccc", relief="flat", padx=10,
+                  command=self.clear_chat).pack(side="right", padx=4, pady=(4, 2))
         self.chat = tk.Text(chat_tab, bg="#080808", fg="#dddddd", font=("TkFixedFont", 10), wrap="word",
                             relief="flat", padx=10, pady=8, state="disabled")
         self.chat.pack(fill="both", expand=True)
@@ -168,6 +196,14 @@ class PhantomApp:
         self.chat.insert("end", line + "\n")
         self.chat.see("end")
         self.chat.config(state="disabled")
+
+    def clear_chat(self):
+        try:
+            self.chat.config(state="normal")
+            self.chat.delete("1.0", "end")
+            self.chat.config(state="disabled")
+        except Exception:
+            pass
 
     def _speak(self, text):
         exe = shutil.which("espeak-ng") or shutil.which("espeak")
@@ -259,7 +295,9 @@ class PhantomApp:
             if len(events) < self.seen:
                 self.seen = 0
             for ev in events[self.seen:]:
-                self._append(f"[{ev.get('role')}] {ev.get('message')}")
+                line = chat_line_for(ev)
+                if line:
+                    self._append(line)
                 tag, d = ev.get("tag"), (ev.get("data") or {})
                 if tag == "PLANNER":
                     self.set_state("think")
@@ -298,7 +336,9 @@ class PhantomApp:
         self._append("> " + task)
         res = api_post("/api/task", {"task": task})
         if res and not res.get("ok", True):
-            self._append("[ERROR] " + str(res.get("error")))
+            self._append("✖ Error: " + str(res.get("error")))
+        else:
+            self._append("… working on it")
         self.set_state("think")
 
     def toggle_mic(self):

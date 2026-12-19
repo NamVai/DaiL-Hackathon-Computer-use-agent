@@ -77,6 +77,17 @@ wait_tcp 127.0.0.1 5900 || log "WARNING: VNC :5900 not ready"
 log "waiting for noVNC :6080"
 wait_tcp 127.0.0.1 6080 || log "WARNING: noVNC :6080 not ready"
 
+# --- fresh runtime state on every container start --------------------------
+# Wipe previous run history / lessons / session / traces so each new code run
+# starts with no old information (set KEEP_STATE=1 to preserve them).
+if [ "${KEEP_STATE:-0}" != "1" ]; then
+  log "clearing previous runtime state (set KEEP_STATE=1 to keep)"
+  rm -f /app/data/usage_log.jsonl /app/data/memory.jsonl /app/data/session.json
+  rm -rf /app/data/traces /app/data/skills
+  rm -f /home/agent/.fixtures_seeded
+  rm -f /tmp/agent-*.png
+fi
+
 python3 /app/sandbox_docker/seed_fixtures.py
 
 exec uvicorn src.server:app --host 0.0.0.0 --port 8000

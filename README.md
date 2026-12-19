@@ -86,6 +86,12 @@ Every tool call is reviewed by a dedicated **Guardian** reasoning-safety agent (
 - **LLM reasoning layer:** for ambiguous, state-changing actions (e.g. arbitrary shell or Python) the Guardian asks the model to reason about intent and consequences and return `{"decision": "ALLOW|CONFIRM|BLOCK", "risk": "...", "reason": "..."}`. If the LLM is unavailable it falls back to the deterministic verdict.
 - **Verdicts:** `BLOCK` is refused (`SECURITY_BLOCKED`), `CONFIRM` waits for operator approval (native app **Approve / Deny** buttons, or `POST /api/confirm`), `ALLOW` proceeds. Decisions surface as `GUARDIAN / SAFETY` events in the UI.
 
+## Fresh state on every start
+
+Every container start (`docker compose up --build -d`, `docker compose restart agent`) wipes the previous runtime state — `data/usage_log.jsonl` (history), `data/memory.jsonl` (lessons), `data/session.json`, `data/traces/`, `data/skills/` (re-seeded) — and re-seeds the fixtures, so a new code run never shows old information. Set `KEEP_STATE=1` in the environment to preserve history across restarts.
+
+The native Phantom Agent app (VM desktop) shows a **user-facing chat**: the task, `… working on it`, then `✔ Task complete` / `✖ Task failed — check HISTORY for details` / `■ Task stopped` (or `⚠ Needs your approval — press Approve or Deny`). Internal PLANNER / EXECUTOR / VERIFIER / REPLANNER / SENSOR details are hidden; the **HISTORY** tab has the run list (status, time, tokens, cost) and the **SCREEN** tab the live screenshot. A **CLEAR** button empties the chat.
+
 ## Checkpoints
 
 Resume work by reading `AGENTS.md`, `PLAN.md`, and `PROGRESS.md` first. `PROGRESS.md` records completed checkpoints, verification output, decisions, and the exact next action.
