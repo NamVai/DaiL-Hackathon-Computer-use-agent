@@ -39,11 +39,13 @@ def launch_app(app: str, wait: float = 1.2) -> dict:
     """Launch a known desktop app detached on DISPLAY :99. Returns quickly."""
     check_stop()
     key = (app or "").strip().lower()
+    matched = key if key in APP_COMMANDS else None
     cmd = APP_COMMANDS.get(key)
     if cmd is None:
         for name, value in APP_COMMANDS.items():
             if name in key:
                 cmd = value
+                matched = name
                 break
     if cmd is None:
         return result(False, f"unknown app '{app}'", "known: " + ", ".join(sorted(APP_COMMANDS)), "UNKNOWN_APP")
@@ -58,16 +60,45 @@ def launch_app(app: str, wait: float = 1.2) -> dict:
             stderr=subprocess.DEVNULL,
         )
         time.sleep(wait)
+        try:
+            from .session import session
+            session.set_last_app(matched or key)
+        except Exception:
+            pass
         return result(True, f"launched {app}", " ".join(cmd))
     except Exception as exc:
         return result(False, f"failed to launch {app}", str(exc), "LAUNCH_FAILED")
+
+
+def launch_url(url: str, wait: float = 1.5) -> dict:
+    """Open a URL in the sandboxed Chromium browser."""
+    check_stop()
+    env = os.environ.copy()
+    env.setdefault("DISPLAY", ":99")
+    try:
+        subprocess.Popen(
+            ["chromium-agent", url],
+            env=env,
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        time.sleep(wait)
+        try:
+            from .session import session
+            session.set_last_app("browser")
+        except Exception:
+            pass
+        return result(True, f"opened {url}", url)
+    except Exception as exc:
+        return result(False, f"failed to open {url}", str(exc), "LAUNCH_FAILED")
 
 
 EXECUTOR_TOOLS = [
     {"type": "function", "function": {"name": "open_app", "description": "Open a desktop app by name: calculator, browser, libreoffice, calc, music, calendar, terminal, files, pong, phantom", "parameters": {"type": "object", "properties": {"app": {"type": "string"}}, "required": ["app"]}}},
     {"type": "function", "function": {"name": "run_shell", "description": "Run a shell command", "parameters": {"type": "object", "properties": {"command": {"type": "string"}, "timeout": {"type": "integer"}}, "required": ["command"]}}},
     {"type": "function", "function": {"name": "run_python_batch", "description": "Run deterministic Python for file/PDF/CSV tasks (restricted)", "parameters": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}}},
-    {"type": "function", "function": {"name": "take_screenshot", "description": "Capture the desktop", "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {"name": "take_screenshot", "description": "Capture the desktop; optionally save as filename (e.g. bob.png) on ~/Desktop", "parameters": {"type": "object", "properties": {"filename": {"type": "string"}}}}},
     {"type": "function", "function": {"name": "gui_click", "description": "Click desktop coordinates (verified, returns before/after crops)", "parameters": {"type": "object", "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}}, "required": ["x", "y"]}}},
     {"type": "function", "function": {"name": "gui_type", "description": "Type text into focused GUI", "parameters": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}},
     {"type": "function", "function": {"name": "gui_hotkey", "description": "Send hotkey", "parameters": {"type": "object", "properties": {"keys": {"type": "string"}}, "required": ["keys"]}}},

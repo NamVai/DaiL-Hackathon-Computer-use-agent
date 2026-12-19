@@ -54,6 +54,11 @@ def main() -> int:
     bbon = BestOfN(n)
     result = bbon.run(task, lambda: Orchestrator().run(task), _judge)
     state = result["state"]
+    try:
+        from .session import session
+        session.record(task, state.status.value, getattr(state, "steps_used", 0), 0.0)
+    except Exception:
+        pass
     for event in state.events:
         print(f"[{event.role}] {event.tag}: {event.message}")
     print(f"[RESULT] {state.status.value}")

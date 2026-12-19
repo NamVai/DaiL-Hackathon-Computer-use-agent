@@ -12,6 +12,9 @@
     body.plain { --wine:#333; }
     .shell { display:grid; grid-template-columns:60% 40%; height:100vh; }
     .desktop { position:relative; background:#111; border-right:6px solid var(--red); min-width:0; }
+    body.novnc-off .shell { grid-template-columns:1fr; }
+    body.novnc-off .desktop { display:none; }
+    body.novnc-off .control { border-left:6px solid var(--red); }
     .desktop iframe { width:100%; height:100%; border:0; display:block; }
     .booting { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; background:#0a0a0a; color:#ffb7b7; font-family:"Roboto Mono",monospace; letter-spacing:2px; text-transform:uppercase; }
     .booting .spin { width:34px; height:34px; border:3px solid var(--gray); border-top-color:var(--red); border-radius:50%; animation:spin 1s linear infinite; }
@@ -279,7 +282,10 @@
     const showBooting = () => { booting.style.display = 'flex'; };
     const hideBooting = () => { booting.style.display = 'none'; };
 
+    const NOVNC_OFF = new URLSearchParams(location.search).get('novnc') === '0';
+    if (NOVNC_OFF) document.body.classList.add('novnc-off');
     const mountIframe = () => {
+      if (NOVNC_OFF) { hideBooting(); return; }
       if (iframeMounted) return;
       iframeMounted = true;
       hideBooting();
@@ -312,7 +318,11 @@
       log.innerHTML = '';
       try {
         const r = await fetch('/api/task', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({task, parallel_n: parseInt(bbon, 10)})});
-        if (!r.ok) { errorLine('Task start HTTP ' + r.status); running = false; }
+        if (!r.ok) {
+          let msg = 'HTTP ' + r.status;
+          try { const j = await r.json(); if (j && j.error) msg += ' — ' + j.error; } catch (e) {}
+          errorLine('Task start ' + msg); running = false;
+        }
       } catch (err) { errorLine('Task start failed: ' + err.message); running = false; }
     });
     document.getElementById('stop').addEventListener('click', async () => {

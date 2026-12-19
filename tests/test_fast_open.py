@@ -1,6 +1,6 @@
 """Fast-path 'open <app>' detection + app launcher tests."""
 
-from src.orchestrator import _fast_open_app
+from src.orchestrator import _fast_open_app, _fast_open_site
 from src.tools import APP_COMMANDS, launch_app
 
 
@@ -29,3 +29,10 @@ def test_launch_app_unknown():
 def test_app_commands_cover_core_apps():
     for name in ("calculator", "browser", "libreoffice", "music", "calendar", "pong", "phantom"):
         assert name in APP_COMMANDS
+
+
+def test_fast_open_site():
+    assert _fast_open_site("open youtube") == "https://www.youtube.com"
+    assert _fast_open_site("go to github") == "https://github.com"
+    assert _fast_open_site("open example.com") == "https://example.com"
+    assert _fast_open_site("open calculator") is None

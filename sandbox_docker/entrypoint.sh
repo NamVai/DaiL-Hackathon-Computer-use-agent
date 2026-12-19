@@ -21,6 +21,15 @@ done
 
 fluxbox >/tmp/fluxbox.log 2>&1 &
 
+# --- Audio: PulseAudio null sink (sandboxed virtual device) ----------------
+export XDG_RUNTIME_DIR=/tmp/runtime-agent
+mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR" 2>/dev/null || true
+pulseaudio --start --exit-idle-time=-1 >/tmp/pulse.log 2>&1 || log "pulseaudio start failed"
+sleep 0.6
+pactl load-module module-null-sink sink_name=phantom_sink >/dev/null 2>&1 || true
+pactl set-default-sink phantom_sink >/dev/null 2>&1 || true
+pactl set-sink-mute phantom_sink 0 >/dev/null 2>&1 || true
+
 # Seed the desktop (wallpaper, launcher icons, fluxbox menu) then start the
 # desktop shell so the VM looks like a real computer, not a blank root window.
 python3 /app/sandbox_docker/setup_desktop.py || log "desktop seed failed"

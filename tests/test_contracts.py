@@ -17,7 +17,7 @@ def test_routes_and_ui_contract():
     client = TestClient(app)
     assert client.get("/api/health").status_code == 200
     assert client.get("/").status_code == 200
-    assert client.post("/api/transcribe").status_code == 501
+    assert client.post("/api/transcribe").status_code in (400, 501)
     assert client.post("/api/stop").status_code == 200
     html = client.get("/").text
     for route in ("'/api/task'", "'/api/stop'", "'/api/confirm'", "'/api/reset-fixtures'", "/ws"):

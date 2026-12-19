@@ -4,7 +4,8 @@ USER root
 RUN apt-get update && apt-get install -y --no-install-recommends \
     xvfb fluxbox x11vnc novnc websockify xdotool scrot wmctrl x11-utils \
     curl jq poppler-utils libreoffice x11-apps \
-    feh pcmanfm galculator audacious osmo zenity xterm && \
+    feh pcmanfm galculator audacious osmo zenity xterm \
+    python3-tk pulseaudio alsa-utils ffmpeg espeak-ng xclip && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 
 RUN useradd -m -d /home/agent -s /bin/bash agent

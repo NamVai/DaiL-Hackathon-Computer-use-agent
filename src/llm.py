@@ -41,7 +41,7 @@ class RoleLLM:
         # openai>=3 raises at construction when api_key is empty; use a harmless
         # placeholder so a missing key degrades to a 401 at call time, not a crash.
         self.api_key = api_key or ""
-        self.client = OpenAI(base_url=base_url, api_key=self.api_key or "sk-placeholder")
+        self.client = OpenAI(base_url=base_url, api_key=self.api_key or "sk-placeholder", timeout=45.0, max_retries=1)
         self._fallback_client = None
         self.prompt_tokens = 0
         self.completion_tokens = 0
@@ -52,6 +52,8 @@ class RoleLLM:
             self._fallback_client = OpenAI(
                 base_url=s.fallback_base_url,
                 api_key=s.fallback_api_key or "ollama",
+                timeout=45.0,
+                max_retries=1,
             )
         return self._fallback_client
 

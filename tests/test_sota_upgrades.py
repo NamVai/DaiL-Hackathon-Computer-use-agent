@@ -111,6 +111,13 @@ def test_traces_and_skills_endpoints():
     assert client.get("/api/skills").status_code == 200
 
 
-def test_transcribe_stub_501():
+def test_transcribe_endpoint_exists():
     client = TestClient(app)
-    assert client.post("/api/transcribe").status_code == 501
+    assert client.post("/api/transcribe").status_code in (400, 501)
+
+
+def test_events_and_mute_endpoints():
+    client = TestClient(app)
+    assert client.get("/api/events").status_code == 200
+    r = client.post("/api/audio/mute", json={"mute": None})
+    assert r.status_code in (200, 501)

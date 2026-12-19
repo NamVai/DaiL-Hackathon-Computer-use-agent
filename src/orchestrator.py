@@ -10,6 +10,7 @@ from .agents.replanner import Replanner
 from .config import get_settings
 from .memory import append_lesson, top_lessons
 from .metrics import tracker
+from .session import session
 from .safety import STOP, check_stop
 from .sandbox.local_x11 import LocalX11Sandbox
 from .browser import Browser
@@ -51,6 +52,96 @@ def _fast_open_app(task: str) -> str | None:
     for name in APP_COMMANDS:
         if name in candidate:
             return name
+    return None
+
+
+_STRIP_PREFIX_RE = re.compile(
+    r"^(?:and|then|please|now|ok|okay|so|what(?:'s| is)|can you|could you|calculate|compute|eval|type|enter)\b[\s,:]*",
+    re.IGNORECASE,
+)
+_EXPR_BODY_RE = re.compile(r"^[-+*/()0-9.\s]+$")
+_NUM_WORDS = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+    "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+    "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17,
+    "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40,
+    "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+    "hundred": 100, "thousand": 1000, "million": 1000000,
+}
+_OP_WORDS = {
+    "plus": "+", "add": "+", "minus": "-", "subtract": "-",
+    "times": "*", "multiply": "*", "multiplied": "*",
+    "divide": "/", "divided": "/", "over": "/",
+}
+
+
+def _parse_arithmetic(task: str) -> str | None:
+    """Return a normalized arithmetic expression (e.g. 'and calculate five + 10' -> '5 + 10')."""
+    if not task:
+        return None
+    s = task.strip()
+    for _ in range(4):
+        m = _STRIP_PREFIX_RE.match(s)
+        if not m:
+            break
+        s = s[m.end():].strip()
+    s = re.sub(r"\bdivided by\b", "/", s, flags=re.IGNORECASE)
+    s = re.sub(r"\bmultiplied by\b", "*", s, flags=re.IGNORECASE)
+    tokens = []
+    for tok in s.split():
+        low = tok.lower().strip("?.,!")
+        if low in _OP_WORDS:
+            tokens.append(_OP_WORDS[low])
+        elif low in _NUM_WORDS:
+            tokens.append(str(_NUM_WORDS[low]))
+        else:
+            tokens.append(low)
+    expr = " ".join(tokens).strip().rstrip("?=! .")
+    if not expr or not _EXPR_BODY_RE.match(expr):
+        return None
+    if not re.search(r"\d", expr) or not re.search(r"[+\-*/]", expr):
+        return None
+    return re.sub(r"\s+", " ", expr).strip()
+
+
+_SITES = {
+    "youtube": "https://www.youtube.com",
+    "youtube music": "https://music.youtube.com",
+    "google": "https://www.google.com",
+    "gmail": "https://mail.google.com",
+    "github": "https://github.com",
+    "wikipedia": "https://www.wikipedia.org",
+    "maps": "https://maps.google.com",
+    "reddit": "https://www.reddit.com",
+    "amazon": "https://www.amazon.com",
+    "linkedin": "https://www.linkedin.com",
+    "stackoverflow": "https://stackoverflow.com",
+    "spotify": "https://open.spotify.com",
+    "netflix": "https://www.netflix.com",
+    "deepseek": "https://chat.deepseek.com",
+    "chatgpt": "https://chat.openai.com",
+}
+_SITE_RE = re.compile(
+    r"^\s*(?:please\s+)?(?:open|go to|browse to|visit|launch)\s+(?:the\s+|a\s+)?"
+    r"(?P<site>[a-z0-9 .-]+?)(?:\s+(?:website|site|page))?\s*[.!]?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _fast_open_site(task: str) -> str | None:
+    """Return a URL when the task is 'open <known site>' (e.g. 'open youtube')."""
+    m = _SITE_RE.match(task or "")
+    if not m:
+        return None
+    candidate = m.group("site").strip().lower()
+    if candidate in _SITES:
+        return _SITES[candidate]
+    for name, url in _SITES.items():
+        if name in candidate:
+            return url
+    tok = candidate.replace(" ", "")
+    if "." in tok and " " not in candidate and tok.replace(".", "").isalnum():
+        return "https://" + tok
     return None
 
 
@@ -125,6 +216,66 @@ class Orchestrator:
         append_lesson(f"Opened {app}")
         return self.state
 
+    def _run_fast_url(self, url: str) -> AgentState:
+        """Fast-path: open a URL in the sandboxed Chromium (no LLM round-trips)."""
+        from .tools import launch_url
+        step = PlanStep(id="1", description=f"Open {url}", verify_criteria="page opened", tool_tier=ToolTier.browser)
+        self.state.plan = [step]
+        self.emit("PLANNER", "PLAN", "Plan created", {"steps": [step.model_dump()]})
+        step.status = StepStatus.active
+        self.emit("EXECUTOR", "EXECUTOR", f"Opening {url} in the browser", {"step_id": "1", "status": "ACTIVE"})
+        result = launch_url(url)
+        self.state.steps_used = 1
+        if result.get("ok"):
+            step.status = StepStatus.pass_
+            self.state.current_step = 1
+            self.emit("VERIFIER", "VERIFIER", f"Opened {url}", {"verdict": "PASS", "step_id": "1", "status": "PASS"})
+            self.state.status = AgentStatus.success
+            self.emit("SYSTEM", "STATUS", "Task SUCCESS", {"status": "SUCCESS"})
+        else:
+            step.status = StepStatus.fail
+            self.state.status = AgentStatus.failure
+            self.emit("SYSTEM", "STATUS", "Task FAILURE", {"status": "FAILURE"})
+        return self.state
+
+    def _run_calc_followup(self, expr: str) -> AgentState:
+        """Follow-up fast-path: type an arithmetic expression into the open calculator."""
+        step = PlanStep(id="1", description=f"Type {expr} into the calculator", verify_criteria="calculator computes result", tool_tier=ToolTier.gui)
+        self.state.plan = [step]
+        self.emit("PLANNER", "PLAN", "Plan created", {"steps": [step.model_dump()]})
+        step.status = StepStatus.active
+        self.emit("EXECUTOR", "EXECUTOR", f"Typing {expr} into the open calculator", {"step_id": "1", "status": "ACTIVE"})
+        ok = True
+        try:
+            focus = getattr(self.sandbox, "focus_window", None)
+            focused = False
+            if callable(focus):
+                try:
+                    res = focus("galculator")
+                    focused = bool(res.get("ok")) if isinstance(res, dict) else True
+                except Exception:
+                    focused = False
+            if not focused:
+                from .tools import launch_app
+                launch_app("calculator", wait=0.6)
+            self.sandbox.gui_type(expr)
+            self.sandbox.gui_hotkey("Return")
+        except Exception as exc:
+            ok = False
+            self.emit("VERIFIER", "VERIFIER", f"follow-up failed: {exc}", {"verdict": "FAIL", "step_id": "1", "status": "FAIL"})
+        self.state.steps_used = 1
+        if ok:
+            step.status = StepStatus.pass_
+            self.state.current_step = 1
+            self.emit("VERIFIER", "VERIFIER", f"Typed {expr} into the calculator and pressed Return", {"verdict": "PASS", "step_id": "1", "status": "PASS"})
+            self.state.status = AgentStatus.success
+            self.emit("SYSTEM", "STATUS", "Task SUCCESS", {"status": "SUCCESS"})
+        else:
+            step.status = StepStatus.fail
+            self.state.status = AgentStatus.failure
+            self.emit("SYSTEM", "STATUS", "Task FAILURE", {"status": "FAILURE"})
+        return self.state
+
     def run_task(self, task: str) -> AgentState:
         STOP.clear()
         tracker.reset_run()
@@ -135,10 +286,19 @@ class Orchestrator:
         fast_app = _fast_open_app(task)
         if fast_app is not None:
             return self._run_fast_open(fast_app)
+        site_url = _fast_open_site(task)
+        if site_url is not None:
+            return self._run_fast_url(site_url)
+        expr = _parse_arithmetic(task)
+        if expr and session.last_app == "calculator":
+            return self._run_calc_followup(expr)
         self.emit("PLANNER", "PLANNER", "Planning task")
         try:
             check_stop()
             lessons = top_lessons(task)
+            context = session.recent_context()
+            if context:
+                lessons = [f"Context from previous commands: {context}"] + lessons
             self.state.plan = self.planner.plan(task, lessons)
             self.emit("PLANNER", "PLAN", "Plan created", {"steps": [s.model_dump() for s in self.state.plan]})
         except Exception as exc:

@@ -15,8 +15,16 @@ class Executor:
             f"Execute subtask {step.id}: {step.description}. "
             f"Verify by: {step.verify_criteria}. Use tools only if needed. Call step_done when complete."
         )
+        system = (
+            "You are the Executor role of a desktop computer-use agent on Ubuntu display :99. "
+            "To open/launch a DESKTOP APP, call the open_app tool with the app name "
+            "(calculator, browser, music, calendar, libreoffice, calc, terminal, files, pong, phantom) "
+            "— do NOT probe for binaries with shell commands. "
+            "Use run_shell for simple file/text tasks, run_python_batch for PDF/CSV/DOCX, "
+            "browser_action for web pages, gui_* for mouse/keyboard. Keep commands simple and deterministic."
+        )
         response = self.llm.chat(
-            [{"role": "user", "content": prompt}],
+            [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
             tools=EXECUTOR_TOOLS,
         )
         message = response.choices[0].message
@@ -61,7 +69,19 @@ class Executor:
         if name == "run_python_batch":
             return run_python_batch(args.get("code", ""))
         if name == "take_screenshot":
-            return {"ok": True, "error_code": None, "summary": "screenshot captured", "output": sandbox.take_screenshot()}
+            path = sandbox.take_screenshot()
+            fname = args.get("filename")
+            if fname:
+                try:
+                    import shutil as _shutil
+                    from pathlib import Path as _Path
+                    dest = _Path.home() / "Desktop" / _Path(str(fname)).name
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    _shutil.copy2(path, dest)
+                    return {"ok": True, "error_code": None, "summary": f"screenshot saved to {dest}", "output": str(dest)}
+                except Exception:
+                    pass
+            return {"ok": True, "error_code": None, "summary": "screenshot captured", "output": path}
         if name == "gui_click":
             return sandbox.click_with_crops(int(args["x"]), int(args["y"]))
         if name == "gui_type":

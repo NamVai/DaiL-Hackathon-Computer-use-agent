@@ -62,7 +62,15 @@ def wait_for_app(url: str, timeout: float = 180.0) -> bool:
 
 
 def open_window(url: str) -> None:
-    for browser in ("msedge", "chrome", "chromium", "chromium-browser"):
+    import platform
+    if platform.system() == "Darwin":
+        for app in ("Microsoft Edge", "Google Chrome"):
+            if Path(f"/Applications/{app}.app").exists():
+                subprocess.Popen(["open", "-na", app, "--args", f"--app={url}"])
+                return
+        webbrowser.open(url)
+        return
+    for browser in ("msedge", "chrome", "chromium", "chromium-browser", "google-chrome"):
         exe = shutil.which(browser)
         if exe:
             subprocess.Popen([exe, f"--app={url}"])

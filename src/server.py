@@ -88,7 +88,8 @@ def health():
 def start_task(request: TaskRequest):
     global worker, worker_thread, current_state, current_run_id
     if worker_thread and worker_thread.is_alive():
-        return JSONResponse(status_code=409, content={"ok": False, "error": "task already running"})
+        safety.STOP.set()  # abort the slow/stale task so the next send can run
+        return JSONResponse(status_code=409, content={"ok": False, "error": "previous task still running — aborting it, press SEND again"})
     safety.STOP.clear()
 
     def callback(event):
@@ -123,6 +124,16 @@ def start_task(request: TaskRequest):
             })
         except Exception:
             pass
+        try:
+            from .session import session
+            session.record(
+                request.task,
+                current_state.status.value if current_state else "UNKNOWN",
+                getattr(current_state, "steps_used", 0) if current_state else 0,
+                tracker.summary()["run"].get("elapsed_s", 0.0),
+            )
+        except Exception:
+            pass
 
     worker_thread = threading.Thread(target=run, daemon=True)
     worker_thread.start()
@@ -153,9 +164,86 @@ def reset_fixtures():
     return {"ok": True, "status": "fixtures reset"}
 
 
+class MuteRequest(BaseModel):
+    mute: bool | None = None
+
+
 @app.post("/api/transcribe")
-def transcribe():
-    return JSONResponse(status_code=501, content={"ok": False, "error": "Voice transcription is not implemented"})
+async def transcribe(request: Request):
+    import os
+    import shutil
+    import subprocess
+    import tempfile
+    raw = await request.body()
+    if not raw:
+        return JSONResponse(status_code=400, content={"ok": False, "error": "no audio uploaded"})
+    wav_bytes = raw
+    ff = shutil.which("ffmpeg")
+    if ff:
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".in", delete=False) as fin:
+                fin.write(raw)
+                in_path = fin.name
+            out_path = in_path + ".wav"
+            subprocess.run([ff, "-y", "-i", in_path, "-ar", "16000", "-ac", "1", out_path], capture_output=True, timeout=30)
+            if os.path.exists(out_path):
+                with open(out_path, "rb") as fh:
+                    wav_bytes = fh.read()
+        except Exception:
+            pass
+    settings = get_settings()
+    base = os.environ.get("ASR_BASE_URL") or settings.llm_base_url
+    key = os.environ.get("ASR_API_KEY") or settings.llm_api_key
+    model = os.environ.get("ASR_MODEL") or "whisper-1"
+    endpoint = os.environ.get("ASR_ENDPOINT") or (base.rstrip("/") + "/audio/transcriptions")
+    if not key:
+        return JSONResponse(status_code=400, content={"ok": False, "error": "ASR not configured (set ASR_API_KEY or LLM_API_KEY)"})
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(
+                endpoint,
+                headers={"Authorization": f"Bearer {key}"},
+                files={"file": ("audio.wav", wav_bytes, "audio/wav")},
+                data={"model": model},
+            )
+        try:
+            body = resp.json()
+        except Exception:
+            body = {}
+        text = body.get("text") or body.get("transcript") or (body.get("data") or {}).get("text")
+        if resp.status_code == 200 and text:
+            return {"ok": True, "text": text}
+        return JSONResponse(
+            status_code=resp.status_code if resp.status_code >= 400 else 502,
+            content={"ok": False, "error": str(body.get("error") or resp.text[:300])},
+        )
+    except Exception as exc:
+        return JSONResponse(status_code=502, content={"ok": False, "error": f"ASR call failed: {exc}"})
+
+
+@app.post("/api/audio/mute")
+def audio_mute(req: MuteRequest):
+    import shutil
+    import subprocess
+    if not shutil.which("pactl"):
+        return JSONResponse(status_code=501, content={"ok": False, "error": "pactl not available (audio not configured)"})
+    arg = "toggle" if req.mute is None else ("1" if req.mute else "0")
+    try:
+        r = subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", arg], capture_output=True, text=True, timeout=10)
+        return {"ok": r.returncode == 0, "error": r.stderr or None}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+@app.get("/api/events")
+def api_events():
+    events = []
+    if current_state is not None:
+        try:
+            events = [e.model_dump() for e in current_state.events]
+        except Exception:
+            events = []
+    return {"ok": True, "events": events}
 
 
 @app.post("/api/rollback")
@@ -176,6 +264,12 @@ def api_usage():
         "session": summary["session"],
         "recent": read_log(20),
     }
+
+
+@app.get("/api/session")
+def api_session():
+    from .session import session
+    return {"ok": True, **session.snapshot()}
 
 
 @app.get("/api/traces")

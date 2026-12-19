@@ -75,7 +75,7 @@ def _desktop_entry(name: str, exec_line: str, icon: str = "application-x-executa
 
 
 APPS = [
-    ("Phantom Agent", "chromium-agent http://localhost:8000", "applications-internet"),
+    ("Phantom Agent", "python3 /app/desktop_app/phantom_app.py", "applications-internet"),
     ("Calculator", "galculator", "accessories-calculator"),
     ("LibreOffice Writer", "libreoffice --writer", "libreoffice-writer"),
     ("LibreOffice Calc", "libreoffice --calc", "libreoffice-calc"),

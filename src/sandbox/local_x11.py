@@ -106,8 +106,24 @@ class LocalX11Sandbox(Sandbox):
         completed = subprocess.run(["xdotool", "mousemove", str(x), str(y), "click", "1"], capture_output=True, text=True)
         return tool_result(completed.returncode == 0, "clicked GUI coordinates", completed.stderr, None if completed.returncode == 0 else "EXIT_NONZERO")
 
+    def focus_window(self, name: str) -> dict:
+        # Case-insensitive: find a matching window in `wmctrl -l`, activate by id.
+        listing = subprocess.run(["wmctrl", "-l"], capture_output=True, text=True)
+        needle = (name or "").lower()
+        target_id = None
+        for line in listing.stdout.splitlines():
+            parts = line.split(None, 3)
+            if len(parts) >= 4 and needle and needle in parts[3].lower():
+                target_id = parts[0]
+                break
+        if target_id:
+            completed = subprocess.run(["wmctrl", "-i", "-a", target_id], capture_output=True, text=True)
+            return tool_result(completed.returncode == 0, f"focused {name}", completed.stderr, None if completed.returncode == 0 else "EXIT_NONZERO")
+        return tool_result(False, f"window not found: {name}", "", "NOT_FOUND")
+
     def gui_type(self, text: str) -> dict:
-        completed = subprocess.run(["xdotool", "type", "--", text], capture_output=True, text=True)
+        # Small per-key delay so GTK apps don't coalesce repeated keys (e.g. "00000").
+        completed = subprocess.run(["xdotool", "type", "--delay", "80", "--", text], capture_output=True, text=True)
         return tool_result(completed.returncode == 0, "typed text", completed.stderr, None if completed.returncode == 0 else "EXIT_NONZERO")
 
     def gui_hotkey(self, keys: str) -> dict:
