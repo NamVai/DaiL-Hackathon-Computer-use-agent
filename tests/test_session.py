@@ -30,6 +30,15 @@ def test_fast_open_and_type_work_out():
     assert _fast_open_and_type("Open the calculator and work out 17 × 23.") == ("calculator", "17 * 23")
 
 
+def test_fast_open_baidu_and_search_engines():
+    from src.orchestrator import _fast_open_site, _fast_vague
+    assert _fast_open_site("open baidu") == "https://www.baidu.com"
+    assert _fast_vague("open baidu and search persona") == ("baidu", "persona", False)
+    assert _fast_vague("search persona on baidu") == ("baidu", "persona", False)
+    assert _fast_vague("search persona on bing") == ("bing", "persona", False)
+    assert _fast_vague("search persona") == ("google", "persona", False)
+
+
 def test_fast_open_and_type():
     from src.orchestrator import _fast_open_and_type
     assert _fast_open_and_type("open calculator and type 2+2") == ("calculator", "2+2")

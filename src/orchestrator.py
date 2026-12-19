@@ -126,6 +126,9 @@ _SITES = {
     "netflix": "https://www.netflix.com",
     "deepseek": "https://chat.deepseek.com",
     "chatgpt": "https://chat.openai.com",
+    "baidu": "https://www.baidu.com",
+    "bing": "https://www.bing.com",
+    "duckduckgo": "https://duckduckgo.com",
 }
 _SITE_RE = re.compile(
     r"^\s*(?:please\s+)?(?:open|go to|browse to|visit|launch)\s+(?:the\s+|a\s+)?"
@@ -193,14 +196,22 @@ def _fast_vague(task: str):
         m = re.search(r"search\s+(?:for\s+)?(.+?)(?:\s+and\s+play|\s+play\b|\s+on\s+youtube|\.|$)", t, re.IGNORECASE)
         q = _clean_query(m.group(1) if m else "") or "trending"
         return ("youtube", q, "play" in low)
-    if "search" in low and ("google" in low or "browser" in low or "web" in low):
+    if "search" in low:
         m = re.search(
-            r"search\s+(?:for\s+)?(.+?)(?:\s+and\b|\s+(?:on|in)\s+(?:google|the\s+web|the\s+browser|browser|chrome|web)\b|\.|$)",
+            r"search\s+(?:for\s+)?(.+?)(?:\s+and\b|\s+(?:on|in|with|using)\s+"
+            r"(?:google|baidu|bing|duckduckgo|ddg|the\s+web|the\s+browser|browser|chrome|web)\b|\.|$)",
             t,
             re.IGNORECASE,
         )
         q = _clean_query(m.group(1) if m else "")
-        return ("google", q, False)
+        engine = "google"
+        if "baidu" in low:
+            engine = "baidu"
+        elif "bing" in low:
+            engine = "bing"
+        elif "duckduckgo" in low or "ddg" in low:
+            engine = "duckduckgo"
+        return (engine, q, False)
     return None
 
 
@@ -642,9 +653,15 @@ class Orchestrator:
             engine, query, play = vague
             if engine == "youtube":
                 return self._run_youtube(query, play)
-            if engine == "google":
+            engines = {
+                "google": "https://www.google.com/search?q=",
+                "baidu": "https://www.baidu.com/s?wd=",
+                "bing": "https://www.bing.com/search?q=",
+                "duckduckgo": "https://duckduckgo.com/?q=",
+            }
+            if engine in engines:
                 from urllib.parse import quote_plus
-                return self._run_fast_url("https://www.google.com/search?q=" + quote_plus(query or ""))
+                return self._run_fast_url(engines[engine] + quote_plus(query or ""))
         screenshot_name = _fast_screenshot(task)
         if screenshot_name is not None:
             return self._run_fast_screenshot(screenshot_name)
