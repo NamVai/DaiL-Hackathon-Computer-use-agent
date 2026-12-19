@@ -14,4 +14,14 @@
 - Verification: `python -m py_compile sandbox_docker/seed_fixtures.py`; Git Bash `bash -n sandbox_docker/entrypoint.sh`; `docker compose config` passed after creating a local `.env` from `.env.example`
 - NEXT ACTION: Implement CP2 config, state, role-aware LLM client, and smoke test.
 
+## CP2 - Config, Shared State, Role-Aware LLM & Smoke Test
+- [x] Pydantic settings with empty optional values
+- [x] Shared Pydantic state/event schemas
+- [x] Provider-safe role-aware OpenAI-compatible client
+- [x] OS-agnostic vision/tool-call smoke test
+- Created/modified: src/__init__.py, src/config.py, src/state.py, src/llm.py, scripts/smoke_test_llm.py
+- Verification: `python -m py_compile src/config.py src/state.py src/llm.py scripts/smoke_test_llm.py` passed.
+- Live smoke test: blocked by unavailable local endpoint (`host.docker.internal:11434/v1`, request timed out). Recorded as an environment limitation, not a code failure.
+- NEXT ACTION: Implement CP3 sandbox, browser, sensors, safety, and split toolsets.
+
 NEXT ACTION: Initialize git and verify CP0 files.
