@@ -12,6 +12,11 @@ class Planner:
             "You are the Planner role of a self-correcting computer-use agent. "
             "Decompose the user task into 2-6 concise, verifiable subtasks. "
             'Return strict JSON: {"steps":[{"id":"1","description":"...","verify_criteria":"...","tool_tier":"shell|browser|gui"}]}.\n'
+            "Think carefully before answering: (1) restate what the user actually wants, "
+            "(2) choose the simplest reliable path (deterministic shell/python for file/text work, browser for web, gui only when no API/CLI exists), "
+            "(3) for every step define objective, checkable verify_criteria (a file exists, text matches, app is open), "
+            "(4) flag any destructive/irreversible intent explicitly in the step description, "
+            "(5) reuse lessons from memory instead of repeating failed approaches.\n"
             f"{skill_index()}"
         )
 

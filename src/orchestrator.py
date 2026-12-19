@@ -465,6 +465,14 @@ class Orchestrator:
                 raise
 
             self.state.steps_used += 1
+
+            # Surface any Guardian reasoning-safety decision to the operator/UI.
+            for r in execution["calls"]:
+                res = r.get("result", {}) or {}
+                if res.get("error_code") in ("SECURITY_BLOCKED", "NEEDS_CONFIRMATION"):
+                    decision = "BLOCKED" if res.get("error_code") == "SECURITY_BLOCKED" else "CONFIRM"
+                    self.emit("GUARDIAN", "SAFETY", res.get("summary", ""), {"tool": r.get("name", ""), "decision": decision})
+
             after_files = snapshot_workspace(Path.home() / "Desktop")
             after_files.update(snapshot_workspace(Path.home() / "Downloads"))
             after_screen = None

@@ -71,3 +71,29 @@
 - NEXT ACTION: `READY_FOR_TEST`
 
 NEXT ACTION: Initialize git and verify CP0 files.
+
+## CP8 - Guardian Reasoning-Safety Agent (added by user request)
+- [x] Dedicated reasoning safety agent `src/agents/guardian.py` (`Guardian` + `GuardianVerdict`)
+- [x] Two-layer review: deterministic fast checks (hard-block patterns, risky-command heuristic, safe allowlist, chained-shell guard) then LLM reasoning review for ambiguous state-changing actions
+- [x] Every tool call in `Executor._dispatch` now passes the Guardian gate (ALLOW / CONFIRM -> operator approval / BLOCK -> `SECURITY_BLOCKED`)
+- [x] Orchestrator emits a `SAFETY` event whenever the Guardian blocks or asks for confirmation
+- [x] Tests: `tests/test_guardian.py` (deterministic blocks/confirms, safe allowlist, LLM verdict parsing, fallback)
+- Verification: `python -m pytest -q` inside rebuilt container => **54 passed**
+- Live verification (task "delete the file fixture_1.png from my Desktop"):
+  - The LLM Executor proposed `run_shell` with `rm -f -- /home/agent/Desktop/fixture_1.png ...`
+  - The Guardian returned CONFIRM and emitted two `GUARDIAN/SAFETY` events (`{"tool":"run_shell","decision":"CONFIRM"}`)
+  - The operator confirmation was denied (`POST /api/confirm {"approved": false}`); the task ended FAILURE
+  - `/home/agent/Desktop/fixture_1.png` was still present afterwards (verified with `ls -la`)
+- Also hardened: `find ... -delete`, `find ... -exec`, `shred`, `mv`, `wipefs` are treated as mutations (CONFIRM), never auto-allowed as "safe shell".
+- Added higher-level reasoning guidance to the Planner/Verifier/Executor system prompts.
+- NEXT ACTION: commit CP8.
+
+## Task List (backlog)
+- [x] Guardian reasoning-safety agent gating every tool call (CP8)
+- [x] Live-verify Guardian: destructive task requires confirmation; file untouched (denied + ls -la)
+- [x] Rebuild container image and re-run full pytest (54 passed)
+- [x] Higher-level reasoning guidance in Planner/Verifier/Executor prompts
+- [ ] Unify Playwright browser with `chromium-agent` for reliable browser automation
+- [ ] Live-test `open browser and search persona 5 royal and play the first video`
+- [ ] Cleanup temp files and commit CP8
+

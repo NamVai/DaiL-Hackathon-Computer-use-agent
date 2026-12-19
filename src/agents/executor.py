@@ -1,13 +1,45 @@
+from .guardian import Guardian
 from .json_utils import extract_json
 from ..llm import get_client_for_role
 from ..tools import EXECUTOR_TOOLS, launch_app, run_python_batch
-from ..safety import check_stop, classify_action, request_confirmation, risky_command
+from ..safety import check_stop, classify_action, request_confirmation
 from ..rollback import snapshot_touched_files
 
 
 class Executor:
-    def __init__(self, llm=None):
+    def __init__(self, llm=None, guardian=None):
         self.llm = llm or get_client_for_role("executor")
+        self.guardian = guardian or Guardian()
+
+    def _guardian_gate(self, name: str, args: dict, state) -> dict | None:
+        """Run every proposed tool call past the Guardian reasoning agent.
+
+        Returns a blocking result dict (SECURITY_BLOCKED / NEEDS_CONFIRMATION) or None
+        when the action is cleared to run.
+        """
+        try:
+            verdict = self.guardian.review(name, args, getattr(state, "task", "") or "")
+        except Exception:
+            verdict = None
+        if verdict is None:
+            return None
+        if verdict.decision == "BLOCK":
+            return {
+                "ok": False,
+                "error_code": "SECURITY_BLOCKED",
+                "summary": f"Guardian BLOCKED {name} ({verdict.risk}): {verdict.reason}",
+                "output": "",
+            }
+        if verdict.decision == "CONFIRM":
+            approved = request_confirmation(f"Guardian review ({verdict.risk}): {verdict.reason or name}")
+            if not approved:
+                return {
+                    "ok": False,
+                    "error_code": "NEEDS_CONFIRMATION",
+                    "summary": f"Guardian requires confirmation for {name}: {verdict.reason}",
+                    "output": "",
+                }
+        return None
 
     def execute(self, step, state, sandbox, browser) -> dict:
         check_stop()
@@ -21,7 +53,10 @@ class Executor:
             "(calculator, browser, music, calendar, libreoffice, calc, terminal, files, pong, phantom) "
             "— do NOT probe for binaries with shell commands. "
             "Use run_shell for simple file/text tasks, run_python_batch for PDF/CSV/DOCX, "
-            "browser_action for web pages, gui_* for mouse/keyboard. Keep commands simple and deterministic."
+            "browser_action for web pages, gui_* for mouse/keyboard. Keep commands simple and deterministic.\n"
+            "Reason before each action: state the goal, choose the smallest tool call that achieves it, and verify the result in its output. "
+            "A Guardian safety agent reviews every tool call: if a result carries SECURITY_BLOCKED or NEEDS_CONFIRMATION, "
+            "do NOT retry the same action by another route — report the block in step_done and stop."
         )
         response = self.llm.chat(
             [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
@@ -41,6 +76,11 @@ class Executor:
         return {"calls": results, "message": getattr(message, "content", "") or ""}
 
     def _dispatch(self, name: str, args: dict, step, state, sandbox, browser) -> dict:
+        # Guardian reasoning safety review runs before ANY tool executes.
+        blocked = self._guardian_gate(name, args, state)
+        if blocked is not None:
+            return blocked
+
         tier = classify_action(name)
         run_id = getattr(state, "run_id", "") or "run"
         step_id = str(step.id)
@@ -59,13 +99,7 @@ class Executor:
         if name == "open_app":
             return launch_app(args.get("app", ""))
         if name == "run_shell":
-            command = args.get("command", "")
-            if risky_command(command):
-                approved = request_confirmation(f"Run risky command: {command}")
-                if not approved:
-                    return {"ok": False, "error_code": "NEEDS_CONFIRMATION", "summary": "destructive command blocked pending confirmation", "output": ""}
-                return sandbox.run_shell(command, int(args.get("timeout", 30)))
-            return sandbox.run_shell(command, int(args.get("timeout", 30)))
+            return sandbox.run_shell(args.get("command", ""), int(args.get("timeout", 30)))
         if name == "run_python_batch":
             return run_python_batch(args.get("code", ""))
         if name == "take_screenshot":

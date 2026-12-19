@@ -78,6 +78,14 @@ scripts\build_exe.ps1   # produces dist\PhantomAgent.exe (if host Python + PyIns
 8. Press `STOP` mid-run and confirm the task halts cleanly; press `UNDO LAST` after a step.
 9. Toggle `Theme: Plain` and back to `Theme: P5R`.
 
+## Safety: the Guardian agent
+
+Every tool call is reviewed by a dedicated **Guardian** reasoning-safety agent (`src/agents/guardian.py`) before it runs:
+
+- **Deterministic layer (fast):** hard-blocks catastrophic commands (`rm -rf /`, `mkfs`, `dd of=/dev/*`, fork bombs, `shutdown`, `kill 1`, `curl|sh`, `apt remove`, `sudo`+`passwd`), requires confirmation for destructive/privileged commands (`rm -rf <path>`, `find -delete`, `find -exec`, `shred`, `mv`, `chmod 777 /`), and auto-allows read-only/routine actions.
+- **LLM reasoning layer:** for ambiguous, state-changing actions (e.g. arbitrary shell or Python) the Guardian asks the model to reason about intent and consequences and return `{"decision": "ALLOW|CONFIRM|BLOCK", "risk": "...", "reason": "..."}`. If the LLM is unavailable it falls back to the deterministic verdict.
+- **Verdicts:** `BLOCK` is refused (`SECURITY_BLOCKED`), `CONFIRM` waits for operator approval (native app **Approve / Deny** buttons, or `POST /api/confirm`), `ALLOW` proceeds. Decisions surface as `GUARDIAN / SAFETY` events in the UI.
+
 ## Checkpoints
 
 Resume work by reading `AGENTS.md`, `PLAN.md`, and `PROGRESS.md` first. `PROGRESS.md` records completed checkpoints, verification output, decisions, and the exact next action.
@@ -86,6 +94,7 @@ Resume work by reading `AGENTS.md`, `PLAN.md`, and `PROGRESS.md` first. `PROGRES
 
 - Requires Docker Desktop with port publishing (8000; 6080 is an optional debug fallback).
 - Live LLM/desktop verification requires a reachable DeepSeek (or local model) endpoint and a valid `LLM_API_KEY`.
-- Voice transcription is intentionally a 501 stub.
+- Voice transcription (`/api/transcribe`) needs a Whisper-compatible `ASR_ENDPOINT` + `ASR_API_KEY`; without one it answers 501/error cleanly.
+- The host web page streams only the VM desktop; append `?ui=1` to show the legacy host-side control panel.
 - `bBoN` (`2x`/`3x`) and the SOTA `research_sota.py` live pass require a working DeepSeek API key.
 

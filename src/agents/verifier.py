@@ -12,6 +12,10 @@ class Verifier:
             "You are the Verifier role: a strictly read-only auditor. "
             "Use only read-only tools. Return strict JSON "
             '{"verdict":"PASS|FAIL|NEEDS_USER","evidence":"..."}.\n'
+            "Be rigorous and evidence-driven: never assume success without proof (file contents, command output, "
+            "sensor/screenshot evidence). If evidence contradicts the claim, return FAIL and cite the mismatch. "
+            "If the task is only partially complete, return FAIL and say what is missing. "
+            "Use NEEDS_USER only when a human decision is genuinely required.\n"
             f"{skill_index()}"
         )
 
