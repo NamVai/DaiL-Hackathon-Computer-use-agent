@@ -41,6 +41,14 @@ worker_thread: threading.Thread | None = None
 lock = threading.Lock()
 current_state = None
 current_run_id: str | None = None
+main_loop: asyncio.AbstractEventLoop | None = None
+
+
+@app.on_event("startup")
+async def _capture_main_loop():
+    """Remember the server's event loop so worker threads can push WS events safely."""
+    global main_loop
+    main_loop = asyncio.get_running_loop()
 
 
 class TaskRequest(BaseModel):
@@ -93,7 +101,14 @@ def start_task(request: TaskRequest):
     safety.STOP.clear()
 
     def callback(event):
-        asyncio.run(push_event(event.model_dump()))
+        payload = event.model_dump()
+        try:
+            if main_loop is not None and main_loop.is_running():
+                asyncio.run_coroutine_threadsafe(push_event(payload), main_loop)
+            else:
+                asyncio.run(push_event(payload))
+        except Exception:
+            pass
 
     def run():
         global current_state, current_run_id
@@ -244,6 +259,30 @@ def api_events():
         except Exception:
             events = []
     return {"ok": True, "events": events}
+
+
+@app.get("/api/screen")
+def api_screen(save: int = 0, name: str = ""):
+    """Fresh screenshot of the VM desktop (PNG). ?save=1 also copies it to ~/Desktop."""
+    try:
+        from .sandbox.local_x11 import LocalX11Sandbox
+        shot = LocalX11Sandbox().take_screenshot()
+        if save:
+            import shutil
+            fname = Path(name).name if name else f"screenshot_{time.strftime('%Y%m%d_%H%M%S')}.png"
+            dest = Path.home() / "Desktop" / fname
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(shot, dest)
+        data = Path(shot).read_bytes()
+        return Response(content=data, media_type="image/png", headers={"Cache-Control": "no-store"})
+    except Exception as exc:
+        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+
+
+@app.get("/api/history")
+def api_history(limit: int = 30):
+    """Completed runs (newest first) with status, steps, elapsed time, tokens and cost."""
+    return {"ok": True, "runs": read_log(max(1, min(int(limit), 100)))}
 
 
 @app.post("/api/rollback")

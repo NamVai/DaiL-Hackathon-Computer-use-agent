@@ -43,7 +43,18 @@
     .metric { background:#191919; padding:6px 3px; text-align:center; font:700 10px "Roboto Mono",monospace; }
     .metric b { display:block; color:#ffb7b7; font-size:12px; word-break:break-word; line-height:1.2; }
     .metric b.cost { color:#7CFC9A; }
-    .main { flex:1; min-height:0; display:grid; grid-template-rows:auto 1fr; padding:10px 18px 18px; }
+    .main { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) 260px; gap:10px; padding:10px 18px 18px; }
+    .col-main { min-width:0; min-height:0; display:grid; grid-template-rows:auto 1fr; }
+    .col-side { min-width:0; min-height:0; display:flex; flex-direction:column; gap:10px; overflow:auto; }
+    .card { background:#101010; border:1px solid #2e2e2e; padding:8px; }
+    .card-head { display:flex; align-items:center; justify-content:space-between; font:700 10px "Roboto Mono",monospace; letter-spacing:1px; color:#ffb7b7; margin-bottom:6px; }
+    #screen { width:100%; display:block; border:1px solid #333; background:#000; min-height:110px; }
+    .history { font:10px/1.45 "Roboto Mono",monospace; max-height:240px; overflow:auto; }
+    .h-row { border-top:1px solid #222; padding:4px 0; }
+    .h-task { color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .h-meta { color:#8a8a8a; }
+    .st-SUCCESS { color:#7CFC9A; font-weight:700; } .st-FAILURE { color:#ff6b6b; font-weight:700; } .st-STOPPED { color:#ffd24d; font-weight:700; }
+    button.tiny { padding:3px 7px; font-size:9px; background:#2a2a2a; color:#ccc; clip-path:none; }
     .composer { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
     .composer input { flex:1; min-width:160px; background:#151515; color:#fff; border:2px solid var(--gray); padding:11px; font:14px "Roboto Mono",monospace; }
     .composer select { background:#151515; color:#fff; border:2px solid var(--gray); padding:9px; font:12px "Roboto Mono",monospace; }
@@ -83,7 +94,7 @@
     @keyframes shake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-4px) rotate(-3deg)} 75%{transform:translateX(4px) rotate(3deg)} }
     @keyframes pulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.08)} }
     @keyframes pop { 0%{transform:scale(.6)} 60%{transform:scale(1.15)} 100%{transform:scale(1)} }
-    @media(max-width:1000px){ .shell{grid-template-columns:55% 45%}.metrics{grid-template-columns:repeat(3,1fr)} }
+    @media(max-width:1000px){ .shell{grid-template-columns:55% 45%}.metrics{grid-template-columns:repeat(3,1fr)} .main{grid-template-columns:1fr} .col-side{flex-direction:row} .col-side .card{flex:1} }
   </style>
 </head>
 <body>
@@ -97,6 +108,7 @@
         <h1 class="title"><span class="logo">P</span><span class="title-text">HANTOM AGENT</span></h1>
         <div class="controls">
           <span id="wsPill" class="pill offline">WS: OFFLINE</span>
+          <button id="panelToggle" class="ghost" title="Show/hide the activity panel">HIDE PANEL</button>
           <button id="theme">Theme: P5R</button>
           <button id="reset">Reset Fixtures</button>
           <button id="undo" title="Rollback last step">UNDO LAST</button>
@@ -127,20 +139,32 @@
         <div class="bubble" id="bubble">Waiting for the target.<small>IDLE</small></div>
       </div>
       <div class="main">
-        <form id="taskForm" class="composer">
-          <input id="task" placeholder="Give the agent a task..." autocomplete="off">
-          <button class="primary" type="submit">SEND TASK</button>
-          <button id="voice" class="ghost" type="button" disabled>VOICE (SOON)</button>
-          <select id="bbon" title="bBoN wide scaling">
-            <option value="1">1x</option>
-            <option value="2">2x</option>
-            <option value="3">3x</option>
-          </select>
-          <button id="thumbs" class="ghost" type="button">THUMBS</button>
-          <button id="drawers" class="ghost" type="button">TRACES</button>
-          <button id="usage" class="ghost" type="button">USAGE</button>
-        </form>
-        <div id="log" class="log"></div>
+        <div class="col-main">
+          <form id="taskForm" class="composer">
+            <input id="task" placeholder="Give the agent a task..." autocomplete="off">
+            <button class="primary" type="submit">SEND TASK</button>
+            <button id="voice" class="ghost" type="button" disabled>VOICE (SOON)</button>
+            <select id="bbon" title="bBoN wide scaling">
+              <option value="1">1x</option>
+              <option value="2">2x</option>
+              <option value="3">3x</option>
+            </select>
+            <button id="thumbs" class="ghost" type="button">THUMBS</button>
+            <button id="drawers" class="ghost" type="button">TRACES</button>
+            <button id="usage" class="ghost" type="button">USAGE</button>
+          </form>
+          <div id="log" class="log"></div>
+        </div>
+        <aside class="col-side">
+          <div class="card">
+            <div class="card-head"><span>LIVE SCREEN</span><button id="snap" class="tiny" title="Take a screenshot and save it to the VM Desktop">SNAP</button></div>
+            <img id="screen" alt="live screen">
+          </div>
+          <div class="card">
+            <div class="card-head"><span>HISTORY · TOKENS · TIME</span><button id="refreshHist" class="tiny" title="Refresh history">REFRESH</button></div>
+            <div id="history" class="history"></div>
+          </div>
+        </aside>
       </div>
       <div id="confirm" class="confirm">
         <span id="confirmText">Confirmation required</span>
@@ -258,6 +282,8 @@
         else setSprite('idle');
         running = false;
         errorLine('Task ' + (st || 'ended'));
+        setTimeout(loadHistory, 900);
+        setTimeout(refreshScreen, 600);
       }
     };
 
@@ -284,9 +310,10 @@
     const showBooting = () => { booting.style.display = 'flex'; };
     const hideBooting = () => { booting.style.display = 'none'; };
 
-    const NOVNC_OFF = new URLSearchParams(location.search).get('novnc') === '0';
+    const QS = new URLSearchParams(location.search);
+    const NOVNC_OFF = QS.get('novnc') === '0';
     if (NOVNC_OFF) document.body.classList.add('novnc-off');
-    if (new URLSearchParams(location.search).get('ui') !== '1') document.body.classList.add('desktop-only');
+    if (QS.get('panel') === '0') document.body.classList.add('desktop-only');
     const mountIframe = () => {
       if (NOVNC_OFF) { hideBooting(); return; }
       if (iframeMounted) return;
@@ -398,6 +425,61 @@
         drawer.classList.toggle('show');
       } catch (err) { errorLine('Usage fetch failed: ' + err.message); }
     });
+    // ---- live screen + history ------------------------------------------------
+    const screenImg = document.getElementById('screen');
+    const historyEl = document.getElementById('history');
+    const panelToggle = document.getElementById('panelToggle');
+    let screenBusy = false;
+    const refreshScreen = async () => {
+      if (screenBusy || document.body.classList.contains('desktop-only')) return;
+      screenBusy = true;
+      try {
+        const r = await fetch('/api/screen?ts=' + Date.now());
+        if (r.ok) {
+          const url = URL.createObjectURL(await r.blob());
+          const old = screenImg.dataset.url;
+          screenImg.src = url;
+          screenImg.dataset.url = url;
+          if (old) URL.revokeObjectURL(old);
+        }
+      } catch (err) {}
+      screenBusy = false;
+    };
+    const loadHistory = async () => {
+      try {
+        const r = await fetch('/api/history?limit=25');
+        const data = await r.json();
+        const rows = data.runs || [];
+        historyEl.innerHTML = rows.length ? '' : '<div class="h-meta">No completed runs yet.</div>';
+        rows.forEach(row => {
+          const div = document.createElement('div');
+          div.className = 'h-row';
+          div.title = row.task || '';
+          div.innerHTML =
+            '<div class="h-task">' + escapeHtml((row.task || '').slice(0, 60)) + '</div>' +
+            '<div class="h-meta"><span class="st-' + escapeHtml(row.status || '') + '">' + escapeHtml(row.status || '') + '</span> · ' +
+            (row.steps || 0) + ' steps · ' + (row.elapsed_s || 0) + 's · ' +
+            fmtNum(row.prompt_tokens) + '/' + fmtNum(row.completion_tokens) + ' tok · $' +
+            (Number(row.est_cost_usd) || 0).toFixed(4) + '</div>';
+          historyEl.appendChild(div);
+        });
+      } catch (err) {}
+    };
+    document.getElementById('snap').addEventListener('click', async () => {
+      try { await fetch('/api/screen?save=1'); } catch (err) {}
+      refreshScreen();
+    });
+    document.getElementById('refreshHist').addEventListener('click', loadHistory);
+    panelToggle.addEventListener('click', () => {
+      const hidden = document.body.classList.toggle('desktop-only');
+      panelToggle.textContent = hidden ? 'SHOW PANEL' : 'HIDE PANEL';
+      if (!hidden) { refreshScreen(); loadHistory(); }
+    });
+    if (document.body.classList.contains('desktop-only')) panelToggle.textContent = 'SHOW PANEL';
+    setInterval(refreshScreen, 2500);
+    setInterval(loadHistory, 10000);
+    refreshScreen();
+    loadHistory();
     document.querySelectorAll('#confirm button').forEach(button => button.addEventListener('click', async e => {
       try {
         await fetch('/api/confirm', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({approved:e.currentTarget.dataset.answer==='approve'})});

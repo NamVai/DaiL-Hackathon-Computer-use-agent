@@ -31,7 +31,13 @@ class Browser:
 
     def start(self) -> None:
         self._playwright = sync_playwright().start()
-        self._browser = self._playwright.chromium.launch(headless=False)
+        # Same flags as chromium-agent.sh: inside this container the Chromium
+        # sandbox is unavailable (no user namespaces), so it must be disabled.
+        self._browser = self._playwright.chromium.launch(
+            headless=False,
+            args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--start-maximized"],
+            timeout=20000,
+        )
         self._page = self._browser.new_page(viewport={"width": 1280, "height": 800})
 
     def stop(self) -> None:
@@ -45,6 +51,65 @@ class Browser:
             self.start()
         response = self._page.goto(url, wait_until="domcontentloaded", timeout=30000)
         return {"ok": True, "error_code": None, "summary": f"opened {url}", "output": str(response.status if response else 200)}
+
+    def youtube(self, query: str, play: bool = True) -> dict:
+        """Search YouTube (results URL) and optionally play the first video.
+
+        YouTube is a JS app: after domcontentloaded the result list still renders
+        asynchronously, so we wait for a result element, try several click paths
+        (title link -> thumbnail -> JS click) and wait for the /watch navigation.
+        """
+        from urllib.parse import quote_plus
+        if not self._page:
+            self.start()
+        url = "https://www.youtube.com/results?search_query=" + quote_plus(query or "trending")
+        try:
+            self._page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        except Exception as exc:
+            return {"ok": False, "error_code": "NAV_FAILED", "summary": f"YouTube navigation failed: {exc}", "output": ""}
+        try:
+            self._page.wait_for_selector(
+                "ytd-video-renderer a#video-title, ytd-video-renderer a#thumbnail, a#video-title",
+                timeout=15000,
+            )
+        except Exception:
+            pass  # page may still be usable; the click attempts below report the truth
+        if not play:
+            return {"ok": True, "error_code": None, "summary": f"YouTube results for '{query}'", "output": self._page.url}
+        clicked = False
+        for sel in ("ytd-video-renderer a#video-title", "ytd-video-renderer a#thumbnail", "a#video-title"):
+            try:
+                self._page.locator(sel).first.click(timeout=8000)
+                clicked = True
+                break
+            except Exception:
+                continue
+        if not clicked:
+            try:
+                clicked = bool(self._page.evaluate(
+                    """() => {
+                        const a = document.querySelector('ytd-video-renderer a#video-title')
+                               || document.querySelector('ytd-video-renderer a#thumbnail')
+                               || document.querySelector('a#video-title');
+                        if (!a) return false;
+                        a.click();
+                        return true;
+                    }"""
+                ))
+            except Exception:
+                clicked = False
+        if not clicked:
+            return {"ok": False, "error_code": "NO_RESULTS", "summary": f"no YouTube video found for '{query}'", "output": self._page.url}
+        try:
+            self._page.wait_for_url("**/watch**", timeout=15000)
+        except Exception:
+            pass
+        title = ""
+        try:
+            title = (self._page.title() or "")[:150]
+        except Exception:
+            pass
+        return {"ok": True, "error_code": None, "summary": f"playing: {title or query}", "output": self._page.url}
 
     def read(self) -> dict:
         if not self._page:

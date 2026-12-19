@@ -41,7 +41,7 @@ class Executor:
                 }
         return None
 
-    def execute(self, step, state, sandbox, browser) -> dict:
+    def execute(self, step, state, sandbox, browser, screenshot=None) -> dict:
         check_stop()
         prompt = (
             f"Execute subtask {step.id}: {step.description}. "
@@ -58,10 +58,29 @@ class Executor:
             "A Guardian safety agent reviews every tool call: if a result carries SECURITY_BLOCKED or NEEDS_CONFIRMATION, "
             "do NOT retry the same action by another route — report the block in step_done and stop."
         )
-        response = self.llm.chat(
-            [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-            tools=EXECUTOR_TOOLS,
-        )
+        user_content = prompt
+        if screenshot:
+            try:
+                part = self.llm.image_part(screenshot)
+                user_content = [
+                    {"type": "text", "text": prompt + " The attached image is the CURRENT screen — inspect it before acting."},
+                    part,
+                ]
+            except Exception:
+                user_content = prompt
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user_content},
+        ]
+        try:
+            response = self.llm.chat(messages, tools=EXECUTOR_TOOLS)
+        except Exception:
+            if isinstance(user_content, list):
+                # Provider rejected multimodal content — retry text-only.
+                messages[1] = {"role": "user", "content": prompt}
+                response = self.llm.chat(messages, tools=EXECUTOR_TOOLS)
+            else:
+                raise
         message = response.choices[0].message
         tool_calls = getattr(message, "tool_calls", None) or []
         results = []

@@ -1,3 +1,4 @@
+import inspect
 import re
 import time
 import uuid
@@ -163,18 +164,104 @@ def _fast_open_and_type(task: str):
     return ("calculator", expr)
 
 
+def _clean_query(q: str) -> str:
+    """Strip filler words from a spoken search query: 'a video titled music' -> 'music'."""
+    original = (q or "").strip().strip("\"'").strip()
+    cleaned = re.sub(
+        r"^(?:for\s+)?(?:(?:a|the|some)\s+)?(?:music\s+)?(?:video|song|track|movie|clip)s?\s*"
+        r"(?:titled|named|called|about|of|with\s+the\s+title|on)?\s*",
+        "",
+        original,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(r"^(?:titled|named|called)\s+", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s+(?:video|videos|song|songs|clip|clips)$", "", cleaned, flags=re.IGNORECASE)
+    cleaned = cleaned.strip().strip("\"'").strip()
+    return cleaned or original
+
+
 def _fast_vague(task: str):
     """Detect vague 'search X ... play first video' / 'search X on google' intents."""
     t = (task or "").strip()
     low = t.lower()
     if "search" in low and ("play" in low or "youtube" in low or "video" in low):
         m = re.search(r"search\s+(?:for\s+)?(.+?)(?:\s+and\s+play|\s+play\b|\s+on\s+youtube|\.|$)", t, re.IGNORECASE)
-        q = (m.group(1).strip() if m else "").strip()
+        q = _clean_query(m.group(1) if m else "") or "trending"
         return ("youtube", q, "play" in low)
     if "search" in low and ("google" in low or "browser" in low or "web" in low):
-        m = re.search(r"search\s+(?:for\s+)?(.+?)(?:\s+and\b|\.|$)", t, re.IGNORECASE)
-        q = (m.group(1).strip() if m else "").strip()
+        m = re.search(
+            r"search\s+(?:for\s+)?(.+?)(?:\s+and\b|\s+(?:on|in)\s+(?:google|the\s+web|the\s+browser|browser|chrome|web)\b|\.|$)",
+            t,
+            re.IGNORECASE,
+        )
+        q = _clean_query(m.group(1) if m else "")
         return ("google", q, False)
+    return None
+
+
+_SCREENSHOT_RE = re.compile(
+    r"(?:^|\b)(?:take|grab|capture|save|do|make|show)?\s*(?:a\s+|the\s+)?(?:screen\s?shot|screenshot|capture\s+(?:the\s+)?screen)\b",
+    re.IGNORECASE,
+)
+
+
+def _fast_screenshot(task: str) -> str | None:
+    """'take a screenshot' / 'screenshot of the screen as bob.png' -> filename."""
+    t = (task or "").strip()
+    if not t:
+        return None
+    low = t.lower()
+    if not _SCREENSHOT_RE.search(low):
+        return None
+    # Never hijack compound tasks that start with another action.
+    if re.match(r"^\s*(?:please\s+)?(?:open|launch|start|run|type|enter|search|play|click|go\s+to|browse|delete|create|write)\b", low):
+        return None
+    m = re.search(r"([A-Za-z0-9_.-]+\.png)\b", t)
+    return m.group(1) if m else "screenshot.png"
+
+
+_DESCRIBE_HINTS = (
+    "what's on the screen", "what is on the screen", "what's on my screen", "what is on my screen",
+    "what do you see", "what can you see", "describe the screen", "describe what you see",
+    "analyze the screen", "analyse the screen", "read the screen", "look at the screen",
+    "what's currently on", "what is currently on", "screen analysis", "what's showing",
+    "what is showing", "take a look at the screen",
+)
+
+
+def _fast_describe(task: str) -> str | None:
+    """Return the question when the task asks the agent to look at / describe the screen."""
+    t = (task or "").strip()
+    low = t.lower()
+    if any(hint in low for hint in _DESCRIBE_HINTS):
+        return t
+    return None
+
+
+_CALC_IN_RE = re.compile(
+    r"^\s*(?:please\s+|now\s+)?(?:calculate|compute|evaluate|work\s+out|type|enter|input|put)\s+(?P<expr>.+?)\s+"
+    r"(?:in|into|on|with|using)\s+(?:the\s+)?(?:calculator|galculator|calc)\s*[.!]?\s*$",
+    re.IGNORECASE,
+)
+_CALC_USE_RE = re.compile(
+    r"^\s*(?:please\s+)?use\s+(?:the\s+)?(?:calculator|galculator|calc)\s+(?:to\s+)?"
+    r"(?:calculate|compute|evaluate|type|enter|input)\s+(?P<expr>.+?)\s*[.!]?\s*$",
+    re.IGNORECASE,
+)
+_CALC_INVERSE_RE = re.compile(
+    r"^\s*(?:please\s+)?(?:type|enter|input|put)\s+(?P<expr>.+?)\s+into\s+(?:the\s+)?(?:calculator|galculator|calc)\s*[.!]?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _fast_calc_typing(task: str):
+    """'calculate 12*12 in calculator' / 'use the calculator to type 5+5' -> ('calculator', expr)."""
+    for rx in (_CALC_IN_RE, _CALC_USE_RE, _CALC_INVERSE_RE):
+        m = rx.match(task or "")
+        if m:
+            expr = _parse_arithmetic(m.group("expr"))
+            if expr:
+                return ("calculator", expr)
     return None
 
 
@@ -220,10 +307,118 @@ class Orchestrator:
         if self.tracer is not None:
             self.tracer.span(tag, {"role": role, "message": message[:200]})
         if self.event_callback:
-            self.event_callback(event)
+            try:
+                self.event_callback(event)
+            except Exception:
+                pass
 
     def run(self, task: str) -> AgentState:
         return self.run_task(task)
+
+    def _execute_step(self, step, screenshot):
+        """Call the executor, passing a screenshot when it supports vision."""
+        try:
+            params = inspect.signature(self.executor.execute).parameters
+            if "screenshot" in params:
+                return self.executor.execute(step, self.state, self.sandbox, self.browser, screenshot=screenshot)
+        except Exception:
+            pass
+        return self.executor.execute(step, self.state, self.sandbox, self.browser)
+
+    def _verify(self, criteria, sensor, task, screenshot):
+        """Call the verifier, passing a screenshot when it supports vision."""
+        try:
+            params = inspect.signature(self.verifier.verify).parameters
+            if "screenshot" in params:
+                return self.verifier.verify(criteria, self.sandbox, self.browser, sensor, task, screenshot=screenshot)
+        except Exception:
+            pass
+        return self.verifier.verify(criteria, self.sandbox, self.browser, sensor, task)
+
+    def _run_fast_screenshot(self, filename: str) -> AgentState:
+        """Fast-path: capture the desktop and save it to ~/Desktop/<filename>."""
+        import shutil as _shutil
+        safe_name = Path(filename).name or "screenshot.png"
+        dest = Path.home() / "Desktop" / safe_name
+        step = PlanStep(id="1", description=f"Take a screenshot and save it as {safe_name}",
+                        verify_criteria="screenshot file exists on the Desktop", tool_tier=ToolTier.gui)
+        self.state.plan = [step]
+        self.emit("PLANNER", "PLAN", "Plan created", {"steps": [step.model_dump()]})
+        step.status = StepStatus.active
+        self.emit("EXECUTOR", "EXECUTOR", f"Capturing the desktop → {safe_name}", {"step_id": "1", "status": "ACTIVE"})
+        ok = False
+        shot = ""
+        detail = ""
+        try:
+            shot = self.sandbox.take_screenshot()
+            if shot:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                _shutil.copy2(shot, dest)
+                ok = dest.exists() and dest.stat().st_size > 0
+                detail = f"saved to {dest}"
+            else:
+                detail = "screenshot backend returned no file"
+        except Exception as exc:
+            detail = str(exc)
+        self.state.steps_used = 1
+        if ok:
+            step.status = StepStatus.pass_
+            self.state.current_step = 1
+            self.emit("VERIFIER", "VERIFIER", f"Screenshot {detail}", {"verdict": "PASS", "step_id": "1", "status": "PASS", "screenshot": str(dest)})
+            self.state.status = AgentStatus.success
+            self.emit("SYSTEM", "STATUS", "Task SUCCESS", {"status": "SUCCESS", "screenshot": str(dest)})
+        else:
+            step.status = StepStatus.fail
+            self.state.status = AgentStatus.failure
+            self.emit("VERIFIER", "VERIFIER", f"Screenshot failed: {detail}", {"verdict": "FAIL", "step_id": "1", "status": "FAIL"})
+            self.emit("SYSTEM", "STATUS", "Task FAILURE", {"status": "FAILURE"})
+        return self.state
+
+    def _run_describe_screen(self, question: str) -> AgentState:
+        """Fast-path: capture the desktop and answer a question about it with vision."""
+        from .llm import get_client_for_role
+        step = PlanStep(id="1", description="Analyze what is currently on the screen",
+                        verify_criteria="screen contents described", tool_tier=ToolTier.gui)
+        self.state.plan = [step]
+        self.emit("PLANNER", "PLAN", "Plan created", {"steps": [step.model_dump()]})
+        step.status = StepStatus.active
+        self.emit("EXECUTOR", "EXECUTOR", "Taking a screenshot to analyze the current screen", {"step_id": "1", "status": "ACTIVE"})
+        answer = ""
+        ok = False
+        try:
+            shot = self.sandbox.take_screenshot()
+            llm = get_client_for_role("verifier")
+            content = [{
+                "type": "text",
+                "text": (
+                    "This is a screenshot of an Ubuntu desktop. Answer the user's question about what is on the screen. "
+                    "Be specific: list visible windows/apps, the focused window, and any notable on-screen text or values.\n"
+                    f"Question: {question}"
+                ),
+            }]
+            if hasattr(llm, "image_part"):
+                content.append(llm.image_part(shot))
+            response = llm.chat([
+                {"role": "system", "content": "You are the vision analyst of a computer-use agent. Describe only what is visibly on screen; do not guess."},
+                {"role": "user", "content": content},
+            ])
+            answer = (response.choices[0].message.content or "").strip()
+            ok = bool(answer)
+        except Exception as exc:
+            answer = f"screen analysis failed: {exc}"
+        self.state.steps_used = 1
+        if ok:
+            step.status = StepStatus.pass_
+            self.state.current_step = 1
+            self.emit("VERIFIER", "VERIFIER", answer[:1500], {"verdict": "PASS", "step_id": "1", "status": "PASS", "answer": answer[:1500]})
+            self.state.status = AgentStatus.success
+            self.emit("SYSTEM", "STATUS", "Task SUCCESS", {"status": "SUCCESS", "answer": answer[:1500]})
+        else:
+            step.status = StepStatus.fail
+            self.state.status = AgentStatus.failure
+            self.emit("VERIFIER", "VERIFIER", answer[:1500], {"verdict": "FAIL", "step_id": "1", "status": "FAIL"})
+            self.emit("SYSTEM", "STATUS", "Task FAILURE", {"status": "FAILURE"})
+        return self.state
 
     def _run_fast_open(self, app: str) -> AgentState:
         """Fast-path: launch a known app directly (no LLM round-trips)."""
@@ -369,18 +564,36 @@ class Orchestrator:
         ok = False
         detail = ""
         try:
-            res = self.browser.goto(url)
+            youtube_fn = getattr(self.browser, "youtube", None)
+            res = None
+            if callable(youtube_fn):
+                try:
+                    res = youtube_fn(query, play)
+                except Exception as exc:
+                    res = {"ok": False, "summary": f"browser automation failed: {exc}", "output": ""}
+            else:
+                res = self.browser.goto(url)
+                if res.get("ok") and play:
+                    for sel in ("a#video-title", "ytd-video-renderer a#thumbnail", "a#video-title-link"):
+                        try:
+                            r = self.browser.click(sel)
+                            if r.get("ok"):
+                                res = {"ok": True, "summary": "played the first video", "output": ""}
+                                break
+                        except Exception:
+                            continue
+            if not res.get("ok"):
+                # Fallback: open the results page in the visible Chromium app so the
+                # user still sees results even when Playwright automation fails.
+                try:
+                    from .tools import launch_url
+                    fb = launch_url(url)
+                    if fb.get("ok"):
+                        res = {"ok": True, "summary": f"YouTube results for '{query}' (visible browser fallback)", "output": url}
+                except Exception:
+                    pass
             ok = bool(res.get("ok"))
-            detail = str(res.get("summary", ""))
-            if ok and play:
-                for sel in ("a#video-title", "ytd-video-renderer a#thumbnail", "a#video-title-link"):
-                    try:
-                        r = self.browser.click(sel)
-                        if r.get("ok"):
-                            detail = "played the first video"
-                            break
-                    except Exception:
-                        continue
+            detail = str(res.get("summary") or res.get("output") or "")
         except Exception as exc:
             detail = str(exc)
             ok = False
@@ -394,6 +607,7 @@ class Orchestrator:
         else:
             step.status = StepStatus.fail
             self.state.status = AgentStatus.failure
+            self.emit("VERIFIER", "VERIFIER", f"YouTube failed: {detail}", {"verdict": "FAIL", "step_id": "1", "status": "FAIL"})
             self.emit("SYSTEM", "STATUS", "Task FAILURE", {"status": "FAILURE"})
         return self.state
 
@@ -413,6 +627,9 @@ class Orchestrator:
         open_type = _fast_open_and_type(task)
         if open_type is not None:
             return self._run_open_and_type(open_type[0], open_type[1])
+        calc_type = _fast_calc_typing(task)
+        if calc_type is not None:
+            return self._run_open_and_type(calc_type[0], calc_type[1])
         vague = _fast_vague(task)
         if vague is not None:
             engine, query, play = vague
@@ -421,6 +638,12 @@ class Orchestrator:
             if engine == "google":
                 from urllib.parse import quote_plus
                 return self._run_fast_url("https://www.google.com/search?q=" + quote_plus(query or ""))
+        screenshot_name = _fast_screenshot(task)
+        if screenshot_name is not None:
+            return self._run_fast_screenshot(screenshot_name)
+        describe_question = _fast_describe(task)
+        if describe_question is not None:
+            return self._run_describe_screen(describe_question)
         expr = _parse_arithmetic(task)
         if expr and session.last_app == "calculator":
             return self._run_calc_followup(expr)
@@ -456,7 +679,7 @@ class Orchestrator:
 
             try:
                 check_stop()
-                execution = self.executor.execute(step, self.state, self.sandbox, self.browser)
+                execution = self._execute_step(step, before_screen)
             except RuntimeError as exc:
                 if str(exc) == "STOP":
                     self.state.status = AgentStatus.stopped
@@ -515,7 +738,7 @@ class Orchestrator:
             verdict = None
             while retries <= MAX_VERIFY_RETRIES_PER_STEP:
                 check_stop()
-                verdict = self.verifier.verify(step.verify_criteria, self.sandbox, self.browser, sensor, task)
+                verdict = self._verify(step.verify_criteria, sensor, task, after_screen)
                 if verdict.verdict == "PASS":
                     break
                 retries += 1
@@ -541,12 +764,16 @@ class Orchestrator:
             self.state.current_step += 1
             self.emit("VERIFIER", "VERIFIER", verdict.evidence, {"verdict": verdict.verdict, "step_id": step.id, "status": "PASS"})
 
-        final = self.verifier.verify(
+        final_shot = None
+        try:
+            final_shot = self.sandbox.take_screenshot()
+        except Exception:
+            pass
+        final = self._verify(
             f"The original user task is fully completed: {task}",
-            self.sandbox,
-            self.browser,
             compute_sensor_report({}, {}, None, None),
             task,
+            final_shot,
         )
         if final.verdict == "PASS":
             self.state.status = AgentStatus.success

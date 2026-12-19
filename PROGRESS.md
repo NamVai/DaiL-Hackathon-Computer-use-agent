@@ -93,7 +93,27 @@ NEXT ACTION: Initialize git and verify CP0 files.
 - [x] Live-verify Guardian: destructive task requires confirmation; file untouched (denied + ls -la)
 - [x] Rebuild container image and re-run full pytest (54 passed)
 - [x] Higher-level reasoning guidance in Planner/Verifier/Executor prompts
-- [ ] Unify Playwright browser with `chromium-agent` for reliable browser automation
-- [ ] Live-test `open browser and search persona 5 royal and play the first video`
-- [ ] Cleanup temp files and commit CP8
+- [x] Unify Playwright browser with `chromium-agent` for reliable browser automation (playwright pinned 1.51.0 + --no-sandbox + fallback to chromium-agent)
+- [x] Live-test `open browser and search persona 5 royal and play the first video` (SUCCESS 8.49s, video playing)
+- [x] Cleanup temp files and commit CP8
+
+## CP9 - Visible working, live screen, history, screenshots, screen vision
+- [x] UI: activity panel visible by default again (toggle HIDE/SHOW PANEL, `?panel=0` hides)
+- [x] UI: LIVE SCREEN card (polls `GET /api/screen` every 2.5s) + SNAP button (saves to ~/Desktop)
+- [x] UI: HISTORY card (task / status / steps / elapsed time / tokens / cost) from `GET /api/history`, refreshes on task end
+- [x] Server: `GET /api/screen` (PNG, `?save=1` copies to ~/Desktop), `GET /api/history?limit=N`
+- [x] Fast-path: "take a screenshot [as X.png]" → capture + save to ~/Desktop, no LLM
+- [x] Fast-path: "what's on the screen?" / "describe the screen" → screenshot + vision answer (no planner loop)
+- [x] Fast-path: "calculate 12*12 in the calculator" / "use the calculator to type 5+5" / "type 9*9 into the calculator"
+- [x] YouTube: `Browser.youtube()` with result waits, 3 click fallbacks, `/watch` wait; orchestrator uses it
+- [x] YouTube query cleanup: "search for a video titled music" → query `music` (was the literal phrase); "search cats on google" → `cats`
+- [x] Vision: Executor + Verifier now receive the current screenshot (multimodal, text-only retry if provider rejects)
+- [x] Tests: `tests/test_fast_screen.py` (5 tests); full suite **59 passed**
+- Live verification: `calculate 12*12 in the calculator` → SUCCESS 1.91s/0 calls (screen shows 144); `what is on the screen?` → vision SUCCESS 6.16s (correctly listed calculator 144 + Chromium/Cloudflare); `/api/history` returns runs with steps/elapsed/tokens/cost.
+- Root cause found for YouTube/browser automation: `playwright` was unpinned (installed 1.66.1) while the base image `mcr.microsoft.com/playwright/python:v1.51.0-noble` ships browsers for 1.51.0 (`/ms-playwright/chromium-1161`) → `chromium.launch()` always failed with "Executable doesn't exist at /ms-playwright/chromium-1260/...". Fixed by pinning `playwright==1.51.0` in `requirements.txt`, launching with `--no-sandbox --disable-dev-shm-usage --disable-gpu` (same as `chromium-agent.sh`) and a 20s launch timeout; `_run_youtube` now falls back to the visible `chromium-agent` (launch_url) if automation fails.
+- Live verification (CP9): `take a screenshot as shot1.png` → SUCCESS 0.32s / 0 calls / `shot1.png` (85 KB) on the Desktop; `/api/screen` and `/api/history` return 200 with the UI polling them.
+- Second bug found live: after Playwright's sync API starts its event loop in the worker thread, the WS event callback's `asyncio.run()` raised `RuntimeError: asyncio.run() cannot be called from a running event loop` → thread died silently after the video started. Fixed: `emit` guards the callback with try/except and the server schedules WS pushes with `asyncio.run_coroutine_threadsafe(..., main_loop)` (loop captured at startup).
+- Live verification after fixes: Playwright diagnostic in container → `playwright 1.51.0`, launched 1.6s, YouTube results loaded 4.3s, 8 results; task `search persona 5 royal and play the first video` → **SUCCESS 8.49s / 0 LLM calls**, events PLAN → EXECUTOR → VERIFIER PASS ("playing: persona 5 royal") → STATUS SUCCESS, and the VM screenshot shows youtube.com/watch playing "Why YOU Should Play Persona 5 Royal (In 3 Minutes)" with the search box reading "persona 5 royal".
+- Tests: **60 passed** (added `test_emit_survives_raising_event_callback`).
+- NEXT ACTION: commit CP9 (done).
 

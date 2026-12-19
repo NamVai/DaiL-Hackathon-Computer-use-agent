@@ -7,6 +7,6 @@ pydantic-settings
 python-dotenv
 pillow
 pypdf
-playwright
+playwright==1.51.0
 httpx
 pytest

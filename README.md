@@ -95,6 +95,7 @@ Resume work by reading `AGENTS.md`, `PLAN.md`, and `PROGRESS.md` first. `PROGRES
 - Requires Docker Desktop with port publishing (8000; 6080 is an optional debug fallback).
 - Live LLM/desktop verification requires a reachable DeepSeek (or local model) endpoint and a valid `LLM_API_KEY`.
 - Voice transcription (`/api/transcribe`) needs a Whisper-compatible `ASR_ENDPOINT` + `ASR_API_KEY`; without one it answers 501/error cleanly.
-- The host web page streams only the VM desktop; append `?ui=1` to show the legacy host-side control panel.
+- The web page shows the VM desktop plus an activity panel (log, plan, tokens/time, LIVE SCREEN + HISTORY); `?panel=0` hides the panel.
+- Screenshots: `GET /api/screen` (live PNG, `?save=1` saves to ~/Desktop), UI **SNAP** button, and the task phrase "take a screenshot as bob.png".
 - `bBoN` (`2x`/`3x`) and the SOTA `research_sota.py` live pass require a working DeepSeek API key.
 

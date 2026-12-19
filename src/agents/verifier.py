@@ -33,7 +33,7 @@ class Verifier:
         except Exception as exc:
             return {"ok": False, "error_code": "ERROR", "summary": f"tool {name} failed", "output": str(exc)}
 
-    def verify(self, criteria: str, sandbox, browser, sensor_report=None, original_task: str | None = None) -> Verdict:
+    def verify(self, criteria: str, sandbox, browser, sensor_report=None, original_task: str | None = None, screenshot: str | None = None) -> Verdict:
         crop_note = ""
         if sensor_report is not None:
             crop_note = (
@@ -49,12 +49,29 @@ class Verifier:
             'Return strict JSON {"verdict":"PASS|FAIL|NEEDS_USER","evidence":"..."}. '
             "You MAY call read-only tools first, then you MUST finish with a verdict."
         )
+        user_content = prompt
+        if screenshot:
+            try:
+                part = self.llm.image_part(screenshot)
+                user_content = [
+                    {"type": "text", "text": prompt + " The attached image is the CURRENT screen — use it as visual evidence."},
+                    part,
+                ]
+            except Exception:
+                user_content = prompt
         messages = [
             {"role": "system", "content": self.system},
-            {"role": "user", "content": prompt},
+            {"role": "user", "content": user_content},
         ]
         for _ in range(4):
-            response = self.llm.chat(messages, tools=VERIFIER_TOOLS)
+            try:
+                response = self.llm.chat(messages, tools=VERIFIER_TOOLS)
+            except Exception:
+                if isinstance(messages[1].get("content"), list):
+                    # Provider rejected multimodal content — retry text-only.
+                    messages[1] = {"role": "user", "content": prompt}
+                    continue
+                raise
             message = response.choices[0].message
             tool_calls = getattr(message, "tool_calls", None) or []
             if tool_calls:
