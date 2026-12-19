@@ -14,42 +14,165 @@ LLM_MODEL=deepseek-flash
 
 Copy `.env.example` to `.env` and fill in `LLM_API_KEY`.
 
-Local Ollama preset (comment out the DeepSeek lines):
+Alternatively, run a local Ollama model. Install Ollama on the host, start it,
+and download a model that supports vision and tool calling:
+
+```powershell
+ollama pull qwen3.5:9b
+```
+
+In `.env`, set the primary provider to Ollama:
 
 ```dotenv
-# LLM_BASE_URL=http://host.docker.internal:11434/v1
-# LLM_API_KEY=ollama
-# LLM_MODEL=qwen3.5:9b
+LLM_BASE_URL=http://host.docker.internal:11434/v1
+LLM_API_KEY=ollama
+LLM_MODEL=qwen3.5:9b
 ```
+
+`host.docker.internal` lets the container reach the model server on the host.
+The project also has an optional Ollama fallback; check your `.env` values
+before starting if you want to use only a local provider.
 
 Optional role routing can override the base model (`PLANNER_MODEL`, `EXECUTOR_MODEL`, `VERIFIER_MODEL`, `REPLANNER_MODEL`). Leave `LLM_MAX_TOKENS`, `LLM_REASONING_EFFORT`, and `LLM_NUM_CTX` empty unless explicitly needed.
 
-## Build and run
+## Run on your device
+
+### Requirements
+
+- Git
+- Docker Desktop on Windows or macOS, or Docker Engine + the Compose plugin on Linux
+- A DeepSeek API key **or** a compatible local model server such as Ollama
+- Available host port `8000` (the UI/API) and, optionally, `6080` for direct noVNC troubleshooting
+
+The desktop, browser, API server, and agent run inside Docker. You do not need to
+install Python, Playwright, Chromium, Xvfb, or the desktop applications on the
+host.
+
+### 1. Get the code
+
+```bash
+git clone https://github.com/NamVai/DaiL-Hackathon-Computer-use-agent.git
+cd DaiL-Hackathon-Computer-use-agent
+```
+
+On Windows, run these in PowerShell; on macOS/Linux, use a terminal.
+
+### 2. Configure a model
+
+Create a private local `.env` file from the checked-in template.
+
+PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+notepad .env
+```
+
+macOS/Linux:
+
+```bash
+cp .env.example .env
+${EDITOR:-nano} .env
+```
+
+For DeepSeek, set `LLM_API_KEY` to your own key. For Ollama, follow the local
+Ollama setup above and set the three `LLM_*` values to the Ollama configuration.
+Do not put a real key in `.env.example`, commit `.env`, or share it publicly.
+
+### 3. Build and start
 
 ```bash
 docker compose up --build -d
 ```
 
-Open the UI (PowerShell):
+The first build downloads the desktop image and Python dependencies, so it may
+take several minutes. Check readiness:
+
+PowerShell:
 
 ```powershell
-Start-Process http://localhost:8000
+Invoke-RestMethod http://localhost:8000/api/health
 ```
 
-macOS / Linux:
+macOS/Linux:
 
 ```bash
-open http://localhost:8000        # macOS
-xdg-open http://localhost:8000    # Linux
+curl --fail http://localhost:8000/api/health
 ```
 
-All verification runs **inside the container**:
+When ready, open `http://localhost:8000` in a browser. The health response
+should report `desktop_ready: true` and `novnc_ok: true`.
+
+### 4. Verify and try it
 
 ```bash
 docker compose exec -T agent python scripts/verify_all.py
+docker compose exec -T agent python -m pytest -v
+```
+
+The integration checks and smoke tasks run **inside the container**:
+
+```bash
 docker compose exec -T agent python scripts/smoke_test_llm.py
 docker compose exec -T agent python scripts/run_smoke_tasks.py
-docker compose exec -T agent python -m pytest -v
+```
+
+`smoke_test_llm.py` contacts the configured model provider. `run_smoke_tasks.py`
+performs computer-use tasks in the virtual desktop and may make paid provider
+calls when using a hosted model. Start with `verify_all.py` and the test suite
+if you only want to check installation.
+
+### 5. Stop or inspect the app
+
+```bash
+docker compose logs -f agent
+docker compose down
+```
+
+`docker compose down` stops and removes the container but leaves the project
+files and the mounted `data/` directory on the host.
+
+### Troubleshooting
+
+- **Port 8000 is already in use:** stop the other service or change the host side
+  of the `8000:8000` mapping in `docker-compose.yml`.
+- **Model connection fails:** confirm the provider URL, model name, API key, and
+  that Ollama is running on the host. Inside Docker, use
+  `host.docker.internal` rather than `localhost` for a host service.
+- **Changes to `.env` do not take effect:** restart the service with
+  `docker compose up -d --force-recreate agent`.
+- **See startup errors:** run `docker compose logs --tail=100 agent`.
+
+## Publish this existing repository to GitHub
+
+The project already has a Git repository and commit history. To publish it,
+create an **empty** GitHub repository (do not initialize it with another README,
+license, or `.gitignore`), then from the project directory run:
+
+```bash
+git status
+git branch -M main
+git remote add origin https://github.com/NamVai/DaiL-Hackathon-Computer-use-agent.git
+git push -u origin main
+```
+
+If `origin` is already configured, update it instead of adding it again:
+
+```bash
+git remote set-url origin https://github.com/NamVai/DaiL-Hackathon-Computer-use-agent.git
+git push -u origin main
+```
+
+Authenticate with GitHub when Git prompts you (or use GitHub CLI). Never paste
+your password or personal access token into a command or commit it to the repo.
+Check `git status` before publishing; `.env` and runtime `data/` are excluded,
+but review any other local files you do not intend to publish.
+
+## Windows launcher
+
+```bash
+scripts\build_exe.ps1   # produces dist\PhantomAgent.exe (if host Python + PyInstaller allow)
+.\dist\PhantomAgent.exe # checks Docker, runs compose up, polls health, opens a frameless app window
 ```
 
 Manual proxy checks:
