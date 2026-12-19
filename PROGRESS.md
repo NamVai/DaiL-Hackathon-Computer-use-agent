@@ -34,4 +34,13 @@
 - Verification: `python -m py_compile src/sandbox/base.py src/sandbox/local_x11.py src/browser.py src/sensors.py src/safety.py src/tools.py` passed
 - NEXT ACTION: Implement CP4 agent roles, memory, orchestrator, and CLI.
 
+## CP4 - Agents, State Machine, Memory & CLI
+- [x] Tolerant JSON parsing
+- [x] Four role implementations
+- [x] Bounded orchestrator with replan, verify, stall, and final audit hooks
+- [x] Append-only lesson memory and CLI entry point
+- Created/modified: src/agents/json_utils.py, src/agents/planner.py, src/agents/executor.py, src/agents/verifier.py, src/agents/replanner.py, src/memory.py, src/orchestrator.py, src/cli.py
+- Verification: `python -m py_compile src/agents/json_utils.py src/agents/planner.py src/agents/executor.py src/agents/verifier.py src/agents/replanner.py src/memory.py src/orchestrator.py src/cli.py` passed
+- NEXT ACTION: Implement CP5 FastAPI server and Persona 5-inspired split-screen UI.
+
 NEXT ACTION: Initialize git and verify CP0 files.
