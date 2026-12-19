@@ -97,6 +97,8 @@ def start_task(request: TaskRequest):
     global worker, worker_thread, current_state, current_run_id
     if worker_thread and worker_thread.is_alive():
         safety.STOP.set()  # abort the slow/stale task so the next send can run
+        safety.CONFIRM.set()  # also wake a pending confirmation wait (STOP alone doesn't)
+        safety.CONFIRM_RESULT = False
         return JSONResponse(status_code=409, content={"ok": False, "error": "previous task still running — aborting it, press SEND again"})
     safety.STOP.clear()
 

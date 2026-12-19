@@ -63,9 +63,21 @@ class Verifier:
             {"role": "system", "content": self.system},
             {"role": "user", "content": user_content},
         ]
-        for _ in range(4):
+        tool_notes: list[str] = []
+        for attempt in range(4):
+            last = attempt == 3
+            if last:
+                # Final attempt: clean text-only conversation (no tools) so the model must
+                # answer with the JSON verdict instead of making another tool call.
+                notes = "\n".join(tool_notes[-4:])
+                ask = prompt + (("\nTool outputs:\n" + notes) if notes else "") + "\nReturn ONLY strict JSON now."
+                ask_content = [{"type": "text", "text": ask}] + user_content[1:] if isinstance(user_content, list) else ask
+                messages = [
+                    {"role": "system", "content": self.system},
+                    {"role": "user", "content": ask_content},
+                ]
             try:
-                response = self.llm.chat(messages, tools=VERIFIER_TOOLS)
+                response = self.llm.chat(messages, tools=None if last else VERIFIER_TOOLS)
             except Exception:
                 if isinstance(messages[1].get("content"), list):
                     # Provider rejected multimodal content — retry text-only.
@@ -74,7 +86,7 @@ class Verifier:
                 raise
             message = response.choices[0].message
             tool_calls = getattr(message, "tool_calls", None) or []
-            if tool_calls:
+            if tool_calls and not last:
                 messages.append({
                     "role": "assistant",
                     "content": getattr(message, "content", "") or "",
@@ -93,6 +105,7 @@ class Verifier:
                     if name == "submit_verdict":
                         return Verdict(verdict=str(args.get("verdict", "FAIL")).upper(), evidence=str(args.get("evidence", "")))
                     result = self._run_tool(name, args, sandbox, browser)
+                    tool_notes.append(f"{name}: {str(result)[:500]}")
                     messages.append({"role": "tool", "tool_call_id": getattr(call, "id", ""), "content": str(result)[:4000]})
                 continue
             text = getattr(message, "content", "") or ""
@@ -102,6 +115,8 @@ class Verifier:
                     return Verdict(verdict=str(data["verdict"]).upper(), evidence=str(data.get("evidence", "")))
             except ValueError:
                 pass
+            if last:
+                break
             messages.append({"role": "assistant", "content": text or " "})
             messages.append({"role": "user", "content": 'Return ONLY strict JSON {"verdict":"PASS|FAIL|NEEDS_USER","evidence":"..."}. No prose.'})
         return Verdict(verdict="FAIL", evidence="Verifier produced no valid verdict")

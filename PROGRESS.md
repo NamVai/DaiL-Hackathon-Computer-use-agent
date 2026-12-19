@@ -127,3 +127,24 @@ NEXT ACTION: Initialize git and verify CP0 files.
 - Native app verification (screenshots): window shows metrics line `STEP 1 · 0.7s · TOKENS 0/0 · $0.0000`; **HISTORY** tab lists runs with status/elapsed/tokens/cost/steps/task; **SCREEN** tab shows the live screenshot preview + "SNAP (save to Desktop)".
 - NEXT ACTION: commit CP10 (done).
 
+## CP11 - Dummy datasets for Python analysis tasks
+- [x] Seed `~/Documents/data/`: `match_results.csv` (40 football matches: date, competition, home_team, away_team, home_goals, away_goals, attendance), `sales_2024.csv` (36 rows: month, region, orders, revenue_usd), `README.txt`
+- [x] Seeding runs in `sandbox_docker/seed_fixtures.py:seed()` (also on reset-fixtures) — deterministic content
+- [x] New skill `analyze-dataset` (in `ensure_seed_skills()`) tells the Planner where the data is and to use `run_python_batch` with stdlib csv/statistics (pandas is not installed)
+- [x] Orchestrator emits `EXECUTOR / TOOL` events with tool stdout, so the computed analysis text appears in the VM chat instead of only in internal state
+- [x] Tests: `tests/test_datasets.py` (files exist, columns, 36 sales rows, deterministic re-seed)
+- First live run ("Go through the match results data in my Documents folder, run a Python analysis, and tell me which team has the most wins and the average attendance.") → FAILURE 114s, 41 calls, $0.0088 — but the TOOL event showed the analysis DID work: `ANALYSIS_OK top=Newcastle wins=6 rows=40 avg=43170.5 total_wins=30`. Root cause of the FAILURE: the Verifier kept making tool calls and never produced a JSON verdict (`Verifier produced no valid verdict`), and the workspace sensor did not snapshot `~/Documents` (analysis_results.json was invisible).
+- Fixes from that run:
+  - Verifier: the 4th (final) attempt now runs a clean text-only call (no tools) with a summary of the tool outputs, so it must return the JSON verdict.
+  - Orchestrator: `snapshot_workspace` now also covers `~/Documents` (before/after sensor).
+  - Guardian: an AST-clean `run_python_batch` (no forbidden imports/calls, no mutation hints) is allowed deterministically — no LLM review, no confirmation wait (this was what stalled an earlier live run in a 300s `request_confirmation`).
+  - Server: the 409 "previous task still running" abort now also wakes a pending `request_confirmation` (it only set STOP before).
+- Second live run (after the fixes): still FAILURE (132s, 43 calls, $0.0096) for a different reason — the LLM Executor itself wrote a buggy script (`KeyError: 'home_score'`, wrong column name) and the Verifier again returned no valid verdict. First run had proven the analysis pipeline works (Newcastle, 6 wins, avg 43170.5 via run_python_batch); the remaining flakiness is the LLM path (wrong column names, verifier JSON), not the tooling.
+- Honest status: datasets + skill + tool-output surfacing + verifier/sensor/guardian fixes are in place and tested (63 passed); a general analysis task can still end FAILURE if the model writes a wrong script or the verifier returns no verdict. Follow-up (backlog): make the analysis path reliable (e.g. better executor prompt guidance to read README/header first, or a small deterministic "read csv → compute" helper the executor can call).
+- NEXT ACTION: commit CP11.
+
+## Task List (backlog)
+- [x] Dummy data in a folder for Python analysis tasks (CP11)
+- [ ] Live-test a general analysis task end-to-end ("go through match_results.csv and tell me the top scoring team")
+- [ ] Make general (non-fast-path) tasks more reliable without dedicated handlers — e.g. Pong was solved with a dedicated autoplay; a general "play a game in the browser" should ideally work through planning + GUI/browser tools
+

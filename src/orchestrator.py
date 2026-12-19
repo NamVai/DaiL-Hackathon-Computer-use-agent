@@ -673,6 +673,7 @@ class Orchestrator:
             self.emit("EXECUTOR", "EXECUTOR", f"Executing {step.description}", {"step_id": step.id, "status": "ACTIVE"})
             before_files = snapshot_workspace(Path.home() / "Desktop")
             before_files.update(snapshot_workspace(Path.home() / "Downloads"))
+            before_files.update(snapshot_workspace(Path.home() / "Documents"))
             need_screen = str(getattr(step.tool_tier, "value", step.tool_tier)) != "shell"
             before_screen = None
             if need_screen:
@@ -700,8 +701,22 @@ class Orchestrator:
                     decision = "BLOCKED" if res.get("error_code") == "SECURITY_BLOCKED" else "CONFIRM"
                     self.emit("GUARDIAN", "SAFETY", res.get("summary", ""), {"tool": r.get("name", ""), "decision": decision})
 
+            # Surface actual tool outputs (e.g. the Python analysis stdout) in the chat/log.
+            for r in execution["calls"]:
+                res = r.get("result", {}) or {}
+                tool_name = str(r.get("name", ""))
+                if tool_name in ("step_done", "ask_user_confirm"):
+                    continue
+                output = str(res.get("output") or "").strip()
+                summary = str(res.get("summary") or "")
+                msg = f"{tool_name}: {summary}" if summary else tool_name
+                if output:
+                    msg += "\n" + output[:1500]
+                self.emit("EXECUTOR", "TOOL", msg, {"tool": tool_name, "ok": bool(res.get("ok"))})
+
             after_files = snapshot_workspace(Path.home() / "Desktop")
             after_files.update(snapshot_workspace(Path.home() / "Downloads"))
+            after_files.update(snapshot_workspace(Path.home() / "Documents"))
             after_screen = None
             if need_screen:
                 try:

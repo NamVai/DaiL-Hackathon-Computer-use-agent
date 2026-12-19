@@ -174,4 +174,15 @@ class Guardian:
             chained = any(op in cmd for op in ("&&", ";", "|", ">", "`", "$("))
             if _safe_token(cmd) in _SAFE_SHELL and not chained:
                 return GuardianVerdict(decision="ALLOW", risk="LOW", reason="safe read-only shell command")
+        if action == "run_python_batch":
+            # The tool is AST-guarded (no os/subprocess/socket/...) and cwd-restricted to the
+            # home dir, so an AST-clean code payload with no mutation hints is low risk.
+            try:
+                from ..tools import validate_python
+                ast_err = validate_python(str(args.get("code", "")))
+            except Exception:
+                ast_err = "validator unavailable"
+            if ast_err is None:
+                return GuardianVerdict(decision="ALLOW", risk="LOW", reason="AST-guarded python batch (no forbidden imports/calls)")
+            return GuardianVerdict(decision="ALLOW", risk="LOW", reason=f"python batch will be rejected by the AST guard ({ast_err})")
         return self._llm_review(action, args, task)

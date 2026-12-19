@@ -72,3 +72,15 @@ def ensure_seed_skills() -> None:
             "Use the deterministic run_python_batch tool, never the browser, for this task.\n",
             encoding="utf-8",
         )
+    analyze = root / "analyze-dataset" / "SKILL.md"
+    if not analyze.exists():
+        analyze.parent.mkdir(parents=True, exist_ok=True)
+        analyze.write_text(
+            "# Analyze sandbox datasets\n"
+            "Dummy datasets are in ~/Documents/data: match_results.csv (date, competition, home_team,\n"
+            "away_team, home_goals, away_goals, attendance) and sales_2024.csv (month, region, orders,\n"
+            "revenue_usd); README.txt describes them.\n"
+            "Use run_python_batch with the stdlib csv + statistics modules (pandas is NOT installed),\n"
+            "print the computed numbers, and report them in step_done. Do not use the browser.\n",
+            encoding="utf-8",
+        )
