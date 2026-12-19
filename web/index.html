@@ -11,6 +11,8 @@
     body { margin:0; height:100vh; overflow:hidden; background:var(--black); color:var(--white); font-family:Arsenal,system-ui,sans-serif; }
     body.plain { --wine:#333; }
     .shell { display:grid; grid-template-columns:60% 40%; height:100vh; }
+    body.desktop-only .control { display:none; }
+    body.desktop-only .shell { grid-template-columns:1fr; }
     .desktop { position:relative; background:#111; border-right:6px solid var(--red); min-width:0; }
     body.novnc-off .shell { grid-template-columns:1fr; }
     body.novnc-off .desktop { display:none; }
@@ -284,6 +286,7 @@
 
     const NOVNC_OFF = new URLSearchParams(location.search).get('novnc') === '0';
     if (NOVNC_OFF) document.body.classList.add('novnc-off');
+    if (new URLSearchParams(location.search).get('ui') !== '1') document.body.classList.add('desktop-only');
     const mountIframe = () => {
       if (NOVNC_OFF) { hideBooting(); return; }
       if (iframeMounted) return;

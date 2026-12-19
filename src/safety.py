@@ -16,6 +16,14 @@ DESTRUCTIVE_PATTERNS = (
     r"\bformat\b",
     r"\bgit\s+reset\s+--hard\b",
     r">\s*/",
+    r"\bsudo\b",
+    r"\bapt(-get)?\s+(remove|purge|autoremove)\b",
+    r"\b(curl|wget)\b.*\|\s*(sh|bash)\b",
+    r"\bpkill\s+(-f\s+)?(xvfb|uvicorn|fluxbox|x11vnc|websockify|pcmanfm)",
+    r"\bkill\s+(-9\s+)?1\b",
+    r":\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:",
+    r"\bchmod\s+-R\s+777\s+/\b",
+    r"\brm\s+-rf\s+/\b",
 )
 
 # Action-reversibility tiers (canonical classification).

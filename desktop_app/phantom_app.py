@@ -69,6 +69,7 @@ class PhantomApp:
         top = tk.Frame(self.root, bg=BG)
         top.pack(fill="x", padx=14, pady=(12, 6))
         tk.Label(top, text="PHANTOM AGENT", bg=BG, fg=FG, font=("TkDefaultFont", 18, "bold")).pack(side="left")
+        tk.Button(top, text="STOP", bg=RED, fg=FG, relief="flat", padx=14, font=("TkDefaultFont", 11, "bold"), command=self.stop_task).pack(side="right", padx=(0, 8))
         self.status = tk.Label(top, text="● LIVE", bg=BG, fg="#7CFC9A", font=("TkFixedFont", 10, "bold"))
         self.status.pack(side="right")
 
@@ -96,6 +97,8 @@ class PhantomApp:
         opts.pack(fill="x", padx=14, pady=(0, 10))
         tk.Checkbutton(opts, text="Speak replies", variable=self.speaking, bg=BG, fg=GRAY,
                        selectcolor=BG, activebackground=BG, activeforeground=FG).pack(side="left")
+        tk.Button(opts, text="Approve", bg="#163d16", fg="#9cff9c", relief="flat", command=self.approve).pack(side="left", padx=(10, 0))
+        tk.Button(opts, text="Deny", bg="#3d1616", fg="#ff9c9c", relief="flat", command=self.deny).pack(side="left", padx=(6, 0))
         tk.Button(opts, text="Mute system audio", bg="#222222", fg=GRAY, relief="flat",
                   command=self.toggle_mute).pack(side="right")
 
@@ -206,6 +209,19 @@ class PhantomApp:
                 self.mic.config(text="MIC")
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def stop_task(self):
+        api_post("/api/stop", {})
+        self._append("[STOP] requested")
+        self.set_state("idle")
+
+    def approve(self):
+        api_post("/api/confirm", {"approved": True})
+        self._append("[CONFIRM] approved")
+
+    def deny(self):
+        api_post("/api/confirm", {"approved": False})
+        self._append("[CONFIRM] denied")
 
     def toggle_mute(self):
         res = api_post("/api/audio/mute", {"mute": None}) or {}

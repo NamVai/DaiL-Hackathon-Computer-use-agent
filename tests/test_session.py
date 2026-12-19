@@ -19,6 +19,25 @@ def test_parse_arithmetic_words_and_compound():
     assert _parse_arithmetic("20 divided by 4") == "20 / 4"
 
 
+def test_fast_open_and_type():
+    from src.orchestrator import _fast_open_and_type
+    assert _fast_open_and_type("open calculator and type 2+2") == ("calculator", "2+2")
+    assert _fast_open_and_type("open calculator and calculate five + 10") == ("calculator", "5 + 10")
+    assert _fast_open_and_type("open calculator") is None
+    assert _fast_open_and_type("open browser and search x") is None
+
+
+def test_fast_vague():
+    from src.orchestrator import _fast_vague
+    r = _fast_vague("open browser and search persona 5 royal and play the first video")
+    assert r is not None
+    assert r[0] == "youtube"
+    assert r[1] == "persona 5 royal"
+    assert r[2] is True
+    g = _fast_vague("search cats on google")
+    assert g is not None and g[0] == "google"
+
+
 def test_session_memory_tracks_app_and_history(tmp_path, monkeypatch):
     import src.session as sessmod
     monkeypatch.setattr(sessmod, "SESSION_PATH", tmp_path / "session.json")

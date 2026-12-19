@@ -122,8 +122,8 @@ class LocalX11Sandbox(Sandbox):
         return tool_result(False, f"window not found: {name}", "", "NOT_FOUND")
 
     def gui_type(self, text: str) -> dict:
-        # Small per-key delay so GTK apps don't coalesce repeated keys (e.g. "00000").
-        completed = subprocess.run(["xdotool", "type", "--delay", "80", "--", text], capture_output=True, text=True)
+        # Per-key delay so GTK apps don't coalesce/drop repeated keys (e.g. "2+2", "00000").
+        completed = subprocess.run(["xdotool", "type", "--delay", "150", "--", text], capture_output=True, text=True)
         return tool_result(completed.returncode == 0, "typed text", completed.stderr, None if completed.returncode == 0 else "EXIT_NONZERO")
 
     def gui_hotkey(self, keys: str) -> dict:

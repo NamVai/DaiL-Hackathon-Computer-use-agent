@@ -145,6 +145,39 @@ def _fast_open_site(task: str) -> str | None:
     return None
 
 
+_OPEN_TYPE_RE = re.compile(
+    r"^\s*(?:please\s+)?(?:open|launch|start)\s+(?:the\s+|a\s+)?(?P<app>calculator|galculator|calc)\b"
+    r"[\s,]*(?:and|then)?[\s,]*(?:type|enter|put|input|write|calculate|compute)?\s*(?P<expr>.+?)\s*[.!]?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _fast_open_and_type(task: str):
+    """'open calculator and type 2+2' -> ('calculator', '2+2')."""
+    m = _OPEN_TYPE_RE.match(task or "")
+    if not m:
+        return None
+    expr = _parse_arithmetic(m.group("expr"))
+    if not expr:
+        return None
+    return ("calculator", expr)
+
+
+def _fast_vague(task: str):
+    """Detect vague 'search X ... play first video' / 'search X on google' intents."""
+    t = (task or "").strip()
+    low = t.lower()
+    if "search" in low and ("play" in low or "youtube" in low or "video" in low):
+        m = re.search(r"search\s+(?:for\s+)?(.+?)(?:\s+and\s+play|\s+play\b|\s+on\s+youtube|\.|$)", t, re.IGNORECASE)
+        q = (m.group(1).strip() if m else "").strip()
+        return ("youtube", q, "play" in low)
+    if "search" in low and ("google" in low or "browser" in low or "web" in low):
+        m = re.search(r"search\s+(?:for\s+)?(.+?)(?:\s+and\b|\.|$)", t, re.IGNORECASE)
+        q = (m.group(1).strip() if m else "").strip()
+        return ("google", q, False)
+    return None
+
+
 class Orchestrator:
     def __init__(self, sandbox=None, browser=None, planner=None, executor=None, verifier=None, replanner=None, event_callback=None):
         ensure_seed_skills()
@@ -258,7 +291,9 @@ class Orchestrator:
             if not focused:
                 from .tools import launch_app
                 launch_app("calculator", wait=0.6)
+            time.sleep(0.25)
             self.sandbox.gui_type(expr)
+            time.sleep(0.2)
             self.sandbox.gui_hotkey("Return")
         except Exception as exc:
             ok = False
@@ -268,6 +303,92 @@ class Orchestrator:
             step.status = StepStatus.pass_
             self.state.current_step = 1
             self.emit("VERIFIER", "VERIFIER", f"Typed {expr} into the calculator and pressed Return", {"verdict": "PASS", "step_id": "1", "status": "PASS"})
+            self.state.status = AgentStatus.success
+            self.emit("SYSTEM", "STATUS", "Task SUCCESS", {"status": "SUCCESS"})
+        else:
+            step.status = StepStatus.fail
+            self.state.status = AgentStatus.failure
+            self.emit("SYSTEM", "STATUS", "Task FAILURE", {"status": "FAILURE"})
+        return self.state
+
+    def _run_open_and_type(self, app_key: str, expr: str) -> AgentState:
+        """Fast-path: open the calculator and type an expression into it."""
+        from .tools import launch_app
+        step = PlanStep(id="1", description=f"Open {app_key} and type {expr}", verify_criteria="typed into app", tool_tier=ToolTier.gui)
+        self.state.plan = [step]
+        self.emit("PLANNER", "PLAN", "Plan created", {"steps": [step.model_dump()]})
+        step.status = StepStatus.active
+        self.emit("EXECUTOR", "EXECUTOR", f"Opening {app_key} and typing {expr}", {"step_id": "1", "status": "ACTIVE"})
+        ok = True
+        try:
+            focus = getattr(self.sandbox, "focus_window", None)
+            focus_name = "galculator" if app_key == "calculator" else app_key
+            focused = False
+            if callable(focus):
+                try:
+                    res = focus(focus_name)
+                    focused = bool(res.get("ok")) if isinstance(res, dict) else True
+                except Exception:
+                    focused = False
+            if not focused:
+                launch_app(app_key, wait=0.8)
+                if callable(focus):
+                    try:
+                        focus(focus_name)
+                    except Exception:
+                        pass
+            time.sleep(0.25)
+            self.sandbox.gui_type(expr)
+            time.sleep(0.2)
+            self.sandbox.gui_hotkey("Return")
+        except Exception as exc:
+            ok = False
+            self.emit("VERIFIER", "VERIFIER", f"open+type failed: {exc}", {"verdict": "FAIL", "step_id": "1", "status": "FAIL"})
+        self.state.steps_used = 1
+        if ok:
+            step.status = StepStatus.pass_
+            self.state.current_step = 1
+            self.emit("VERIFIER", "VERIFIER", f"Typed {expr} into {app_key} and pressed Return", {"verdict": "PASS", "step_id": "1", "status": "PASS"})
+            self.state.status = AgentStatus.success
+            self.emit("SYSTEM", "STATUS", "Task SUCCESS", {"status": "SUCCESS"})
+        else:
+            step.status = StepStatus.fail
+            self.state.status = AgentStatus.failure
+            self.emit("SYSTEM", "STATUS", "Task FAILURE", {"status": "FAILURE"})
+        return self.state
+
+    def _run_youtube(self, query: str, play: bool) -> AgentState:
+        """Deterministic YouTube search (+ play first video) via the Playwright browser."""
+        from urllib.parse import quote_plus
+        url = "https://www.youtube.com/results?search_query=" + quote_plus(query or "trending")
+        step = PlanStep(id="1", description=f"YouTube search: {query}", verify_criteria="youtube page", tool_tier=ToolTier.browser)
+        self.state.plan = [step]
+        self.emit("PLANNER", "PLAN", "Plan created", {"steps": [step.model_dump()]})
+        step.status = StepStatus.active
+        self.emit("EXECUTOR", "EXECUTOR", f"Searching YouTube for '{query}'" + (" and playing the first video" if play else ""), {"step_id": "1", "status": "ACTIVE"})
+        ok = False
+        detail = ""
+        try:
+            res = self.browser.goto(url)
+            ok = bool(res.get("ok"))
+            detail = str(res.get("summary", ""))
+            if ok and play:
+                for sel in ("a#video-title", "ytd-video-renderer a#thumbnail", "a#video-title-link"):
+                    try:
+                        r = self.browser.click(sel)
+                        if r.get("ok"):
+                            detail = "played the first video"
+                            break
+                    except Exception:
+                        continue
+        except Exception as exc:
+            detail = str(exc)
+            ok = False
+        self.state.steps_used = 1
+        if ok:
+            step.status = StepStatus.pass_
+            self.state.current_step = 1
+            self.emit("VERIFIER", "VERIFIER", f"YouTube: {detail}", {"verdict": "PASS", "step_id": "1", "status": "PASS"})
             self.state.status = AgentStatus.success
             self.emit("SYSTEM", "STATUS", "Task SUCCESS", {"status": "SUCCESS"})
         else:
@@ -289,6 +410,17 @@ class Orchestrator:
         site_url = _fast_open_site(task)
         if site_url is not None:
             return self._run_fast_url(site_url)
+        open_type = _fast_open_and_type(task)
+        if open_type is not None:
+            return self._run_open_and_type(open_type[0], open_type[1])
+        vague = _fast_vague(task)
+        if vague is not None:
+            engine, query, play = vague
+            if engine == "youtube":
+                return self._run_youtube(query, play)
+            if engine == "google":
+                from urllib.parse import quote_plus
+                return self._run_fast_url("https://www.google.com/search?q=" + quote_plus(query or ""))
         expr = _parse_arithmetic(task)
         if expr and session.last_app == "calculator":
             return self._run_calc_followup(expr)
