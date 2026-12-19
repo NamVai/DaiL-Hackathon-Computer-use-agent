@@ -39,6 +39,20 @@ def test_fast_open_baidu_and_search_engines():
     assert _fast_vague("search persona") == ("google", "persona", False)
 
 
+def test_eval_arithmetic_and_calc_followup_phrase():
+    from src.orchestrator import _eval_arithmetic, _fast_calc_followup_phrase
+    assert _eval_arithmetic("17+25") == "42"
+    assert _eval_arithmetic("42-10") == "32"
+    assert _eval_arithmetic("7/2") == "3.5"
+    assert _eval_arithmetic("2*3+4") == "10"
+    assert _eval_arithmetic("import os") is None
+    assert _fast_calc_followup_phrase("do whatever you have in calculator -10", "42") == "42-10"
+    assert _fast_calc_followup_phrase("minus 10", "42", True) == "42-10"
+    assert _fast_calc_followup_phrase("subtract 10", "42", True) == "42-10"
+    assert _fast_calc_followup_phrase("add 5", "42", True) == "42+5"
+    assert _fast_calc_followup_phrase("do whatever you have in calculator -10", None) is None
+
+
 def test_fast_open_and_type():
     from src.orchestrator import _fast_open_and_type
     assert _fast_open_and_type("open calculator and type 2+2") == ("calculator", "2+2")

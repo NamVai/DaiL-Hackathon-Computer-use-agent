@@ -1,4 +1,6 @@
+import ast
 import inspect
+import operator
 import re
 import time
 import uuid
@@ -281,6 +283,66 @@ def _fast_calc_typing(task: str):
     return None
 
 
+_BIN_OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
+
+
+def _eval_arithmetic(expr: str) -> str | None:
+    """Safely evaluate a simple arithmetic expression -> string result (or None)."""
+    try:
+        node = ast.parse(str(expr), mode="eval").body
+    except SyntaxError:
+        return None
+
+    def ev(n):
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)):
+            return n.value
+        if isinstance(n, ast.BinOp) and type(n.op) in _BIN_OPS:
+            return _BIN_OPS[type(n.op)](ev(n.left), ev(n.right))
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.USub):
+            return -ev(n.operand)
+        raise ValueError("unsupported")
+
+    try:
+        value = ev(node)
+    except Exception:
+        return None
+    if isinstance(value, float):
+        return str(int(value)) if value.is_integer() else str(round(value, 6))
+    return str(value)
+
+
+_CALC_OP_TAIL_RE = re.compile(
+    r"(?P<op>[+\-*/×÷]|\bplus\b|\badd\b|\bminus\b|\bsubtract\b|\btimes\b|\bmultiply(?:\s+by)?\b|"
+    r"\bdivide(?:\s+by)?\b|\bover\b)\s*(?P<num>-?\d+(?:\.\d+)?)\s*[.!?]?\s*$",
+    re.IGNORECASE,
+)
+_CALC_OP_MAP = {
+    "plus": "+", "add": "+", "minus": "-", "subtract": "-", "times": "*",
+    "multiply": "*", "multiply by": "*", "divide": "/", "divide by": "/",
+    "over": "/", "×": "*", "÷": "/",
+}
+
+
+def _fast_calc_followup_phrase(task: str, current: str | None, in_calc: bool = False):
+    """'do whatever you have in calculator -10' (current=42) -> '42-10'."""
+    if not current:
+        return None
+    t = (task or "").strip()
+    low = t.lower()
+    if "calculator" not in low and not in_calc:
+        return None
+    m = _CALC_OP_TAIL_RE.search(t)
+    if not m:
+        return None
+    head = t[:m.start()].strip()
+    if any(ch.isdigit() for ch in head) or len(head.split()) > 8:
+        return None
+    op = " ".join(m.group("op").lower().split())
+    sym = _CALC_OP_MAP.get(op, op)
+    expr = f"{current}{sym}{m.group('num')}"
+    return _parse_arithmetic(expr) or expr
+
+
 class Orchestrator:
     def __init__(self, sandbox=None, browser=None, planner=None, executor=None, verifier=None, replanner=None, event_callback=None):
         ensure_seed_skills()
@@ -482,6 +544,16 @@ class Orchestrator:
             self.emit("SYSTEM", "STATUS", "Task FAILURE", {"status": "FAILURE"})
         return self.state
 
+    def _remember_calc(self, expr: str) -> None:
+        """Remember the calculator's new value so follow-ups like 'minus 10' work."""
+        try:
+            value = _eval_arithmetic(expr)
+            if value is not None:
+                session.set_last_calc(value)
+            session.set_last_app("calculator")
+        except Exception:
+            pass
+
     def _run_calc_followup(self, expr: str) -> AgentState:
         """Follow-up fast-path: type an arithmetic expression into the open calculator."""
         step = PlanStep(id="1", description=f"Type {expr} into the calculator", verify_criteria="calculator computes result", tool_tier=ToolTier.gui)
@@ -506,6 +578,7 @@ class Orchestrator:
             self.sandbox.gui_type(expr)
             time.sleep(0.2)
             self.sandbox.gui_hotkey("Return")
+            self._remember_calc(expr)
         except Exception as exc:
             ok = False
             self.emit("VERIFIER", "VERIFIER", f"follow-up failed: {exc}", {"verdict": "FAIL", "step_id": "1", "status": "FAIL"})
@@ -552,6 +625,7 @@ class Orchestrator:
             self.sandbox.gui_type(expr)
             time.sleep(0.2)
             self.sandbox.gui_hotkey("Return")
+            self._remember_calc(expr)
         except Exception as exc:
             ok = False
             self.emit("VERIFIER", "VERIFIER", f"open+type failed: {exc}", {"verdict": "FAIL", "step_id": "1", "status": "FAIL"})
@@ -648,6 +722,9 @@ class Orchestrator:
         calc_type = _fast_calc_typing(task)
         if calc_type is not None:
             return self._run_open_and_type(calc_type[0], calc_type[1])
+        calc_phrase = _fast_calc_followup_phrase(task, session.last_calc, session.last_app == "calculator")
+        if calc_phrase is not None:
+            return self._run_calc_followup(calc_phrase)
         vague = _fast_vague(task)
         if vague is not None:
             engine, query, play = vague

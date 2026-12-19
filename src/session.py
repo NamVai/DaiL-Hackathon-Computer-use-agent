@@ -21,6 +21,7 @@ class SessionMemory:
         self.history: list[dict] = []
         self.last_app: str | None = None
         self.last_task: str | None = None
+        self.last_calc: str | None = None
         self.app_counts: dict[str, int] = {}
         self._load()
 
@@ -31,6 +32,7 @@ class SessionMemory:
                 self.history = data.get("history", [])[-20:]
                 self.last_app = data.get("last_app")
                 self.last_task = data.get("last_task")
+                self.last_calc = data.get("last_calc")
                 self.app_counts = data.get("app_counts", {})
         except Exception:
             pass
@@ -43,12 +45,20 @@ class SessionMemory:
                     "history": self.history[-20:],
                     "last_app": self.last_app,
                     "last_task": self.last_task,
+                    "last_calc": self.last_calc,
                     "app_counts": self.app_counts,
                 }),
                 encoding="utf-8",
             )
         except Exception:
             pass
+
+    def set_last_calc(self, value: str | None) -> None:
+        if not value:
+            return
+        with _lock:
+            self.last_calc = str(value)
+            self._save()
 
     def set_last_app(self, app: str | None) -> None:
         if not app:
